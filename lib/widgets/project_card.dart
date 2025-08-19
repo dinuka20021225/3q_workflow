@@ -125,15 +125,7 @@ class ProjectCard extends StatelessWidget {
                   const SizedBox(height: 12),
 
                   // Creator and creation date row
-                  Row(
-                    children: [
-                      _buildCreatorBadge(project.createdByName),
-                      if (createdAt != null) ...[
-                        const SizedBox(width: 12),
-                        _buildCreationDate(createdAt!),
-                      ],
-                    ],
-                  ),
+                  _buildCreatorBadge(project.createdByName),
 
                   const SizedBox(height: 12),
 
@@ -144,6 +136,12 @@ class ProjectCard extends StatelessWidget {
                       displayCompletionDate != null &&
                       showCompletedDate)
                     _buildCompletedDate(displayCompletionDate),
+
+                  SizedBox(height: 12),
+                  if (createdAt != null) ...[
+                    //const SizedBox(width: 12),
+                    _buildCreationDate(createdAt!),
+                  ],
                 ],
               ),
             ),
@@ -164,17 +162,15 @@ class ProjectCard extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
-          FontAwesomeIcons.calendarPlus,
-          size: 14,
-          color: AppColors.greyColor,
+          FontAwesomeIcons.calendar,
+          size: 18,
+          color: AppColors.primaryColor,
         ),
         const SizedBox(width: 8),
         Text(
-          _formatDate(creationDate),
+          "created on:\n${_formatDate(creationDate)}",
           style: AppTextStyle.bodyText2.copyWith(
-            fontWeight: FontWeight.w600,
-            color: AppColors.greyColor,
-            fontSize: 14,
+            color: AppColors.primaryColor,
           ),
         ),
       ],

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "109697034930",
+    "project_id": "workflow-511dc",
+    "storage_bucket": "workflow-511dc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:109697034930:android:4bdfe65713a321afef37ab",
+        "android_client_info": {
+          "package_name": "com.example.u_3q_workflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDmQxFYT287UbkhFn09gg5l01EwINgZ0DQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

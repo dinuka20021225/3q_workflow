@@ -1,0 +1,45 @@
+import 'package:_3q_workflow/constants/app_colors.dart';
+import 'package:_3q_workflow/constants/app_text_style.dart';
+import 'package:_3q_workflow/routers/router.dart';
+import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp.router(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.light,
+        scaffoldBackgroundColor: AppColors.whiteColor,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: AppColors.whiteColor,
+          elevation: 0,
+          iconTheme: IconThemeData(color: Colors.black),
+          titleTextStyle: AppTextStyle.headline2,
+        ),
+        iconTheme: const IconThemeData(color: Colors.black),
+        textTheme: GoogleFonts.poppinsTextTheme(
+          ThemeData.light().textTheme.apply(
+                bodyColor: Colors.black,
+                displayColor: Colors.black,
+              ),
+        ),
+        colorScheme: ColorScheme.fromSwatch().copyWith(
+          primary: AppColors.primaryColor,
+          secondary: AppColors.calenderColor,
+        ),
+      ),
+      routerConfig: RouterClass().router,
+    );
+  }
+}

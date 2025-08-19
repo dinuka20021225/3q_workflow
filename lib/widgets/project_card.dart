@@ -1,0 +1,359 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:percent_indicator/percent_indicator.dart';
+import '../constants/app_colors.dart';
+import '../constants/app_text_style.dart';
+import '../models/project_model.dart';
+import '../models/task_model.dart';
+
+class ProjectCard extends StatelessWidget {
+  final ProjectModel project;
+  final List<TaskModel> tasks;
+  final bool isAdmin;
+  final VoidCallback? onDelete;
+  final VoidCallback? onTap;
+  final bool showCompletedDate;
+
+  const ProjectCard({
+    super.key,
+    required this.project,
+    required this.tasks,
+    required this.isAdmin,
+    this.onDelete,
+    this.onTap,
+    this.showCompletedDate = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final completedCount =
+        tasks.where((task) => task.status == 'Completed').length;
+    final totalTasks = tasks.length;
+    final completionPercent =
+        totalTasks == 0 ? 0.0 : completedCount / totalTasks;
+
+    return isAdmin
+        ? _buildSlidableCard(context, completionPercent)
+        : _buildStandardCard(completionPercent);
+  }
+
+  DateTime? _calculateCompletionDate() {
+    final completedTasks = tasks
+        .where(
+            (task) => task.status == 'Completed' && task.actualEndDate != null)
+        .toList();
+
+    if (completedTasks.isEmpty) return null;
+
+    completedTasks.sort((a, b) => b.actualEndDate!.compareTo(a.actualEndDate!));
+    return completedTasks.first.actualEndDate;
+  }
+
+  Widget _buildSlidableCard(BuildContext context, double completionPercent) {
+    return Slidable(
+      key: ValueKey(project.id),
+      endActionPane: ActionPane(
+        extentRatio: 0.35,
+        motion: const ScrollMotion(),
+        children: [
+          SlidableAction(
+            onPressed: (context) => onDelete?.call(),
+            backgroundColor: Colors.red,
+            foregroundColor: Colors.white,
+            icon: Icons.delete,
+            label: 'Delete',
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ],
+      ),
+      child: _buildCardContent(completionPercent),
+    );
+  }
+
+  Widget _buildStandardCard(double completionPercent) {
+    return _buildCardContent(completionPercent);
+  }
+
+  Widget _buildCardContent(double completionPercent) {
+    final derivedCompletionDate = _calculateCompletionDate();
+    final displayCompletionDate =
+        project.completedDate ?? derivedCompletionDate;
+    final isCompleted = project.isCompleted || derivedCompletionDate != null;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: AppColors.whiteColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.blackColor),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.blackColor,
+              blurRadius: 0,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Left side - Project info
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Project name
+                  Text(
+                    project.projectName.toUpperCase(),
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.headline3,
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Project description
+                  Text(
+                    project.projectDescription,
+                    style: AppTextStyle.bodyText2,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Creator badge
+                  _buildCreatorBadge(project.createdByName),
+
+                  const SizedBox(height: 12),
+
+                  // Show assigned users if not completed, completion date if completed
+                  _assignedUsersAvatars(),
+                  SizedBox(height: 12),
+                  if (isCompleted &&
+                      displayCompletionDate != null &&
+                      showCompletedDate)
+                    _buildCompletedDate(displayCompletionDate),
+                ],
+              ),
+            ),
+
+            // Right side - Progress indicator
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: _buildEnlargedCircularProgress(completionPercent),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompletedDate(DateTime completionDate) {
+    return Row(
+      children: [
+        Icon(
+          FontAwesomeIcons.calendarCheck,
+          size: 18,
+          color: AppColors.primaryColor,
+        ),
+        const SizedBox(width: 8),
+        Text(
+          'Completed on:\n${_formatDate(completionDate)}',
+          style: AppTextStyle.bodyText2.copyWith(
+            color: AppColors.primaryColor,
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatDate(DateTime date) {
+    return '${_getDaySuffix(date.day)} ${_getMonthName(date.month)} ${date.year}';
+  }
+
+  String _getMonthName(int month) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
+    return months[month - 1];
+  }
+
+  String _getDaySuffix(int day) {
+    if (day >= 11 && day <= 13) {
+      return '${day}th';
+    }
+    switch (day % 10) {
+      case 1:
+        return '${day}st';
+      case 2:
+        return '${day}nd';
+      case 3:
+        return '${day}rd';
+      default:
+        return '${day}th';
+    }
+  }
+
+  Widget _buildEnlargedCircularProgress(double completionPercent) {
+    return Column(
+      children: [
+        CircularPercentIndicator(
+          radius: 45,
+          lineWidth: 8,
+          percent: completionPercent,
+          progressColor: AppColors.primaryColor,
+          backgroundColor: AppColors.greyColor.withOpacity(0.2),
+          circularStrokeCap: CircularStrokeCap.round,
+          center: Text(
+            "${(completionPercent * 100).toInt()}%",
+            style: AppTextStyle.bodyText1.copyWith(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (tasks.isNotEmpty)
+          Row(
+            children: [
+              Text(
+                "Task: ",
+                style: AppTextStyle.headline3,
+              ),
+              Text(
+                "${tasks.where((task) => task.status == 'Completed').length}/${tasks.length}",
+                style: AppTextStyle.headline3,
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCreatorBadge(String creatorName) {
+    final displayName = creatorName.trim().isEmpty ? 'Unknown' : creatorName;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.primaryColor.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.primaryColor.withOpacity(0.3),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            FontAwesomeIcons.userPen,
+            size: 14,
+            color: AppColors.primaryColor,
+          ),
+          const SizedBox(width: 8),
+          Text(
+            displayName,
+            style: AppTextStyle.bodyText2.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AppColors.primaryColor,
+              fontSize: 14,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _assignedUsersAvatars() {
+    if (tasks.isEmpty) {
+      return Text(
+        "No users assigned",
+        style: AppTextStyle.bodyText1,
+      );
+    }
+
+    // Group tasks by user and find their latest status
+    final Map<String, Map<String, dynamic>> userStatusMap = {};
+
+    for (var task in tasks) {
+      if (task.assignedUserId != null && task.assignedUserName != null) {
+        final userId = task.assignedUserId!;
+        final userName = task.assignedUserName!;
+        final currentStatus = task.status;
+        final currentEndDate = task.actualEndDate ?? task.endDate;
+
+        if (!userStatusMap.containsKey(userId) ||
+            ((userStatusMap[userId]!['endDate'] == null ||
+                currentEndDate.isAfter(userStatusMap[userId]!['endDate'])))) {
+          userStatusMap[userId] = {
+            'name': userName,
+            'status': currentStatus,
+            'endDate': currentEndDate,
+          };
+        }
+      }
+    }
+
+    return Wrap(
+      spacing: 2.0,
+      children: userStatusMap.entries.map((entry) {
+        final name = entry.value['name'] ?? 'Unknown';
+        final status = entry.value['status'] ?? 'Not Started';
+
+        Color chipColor;
+        switch (status) {
+          case 'Completed':
+            chipColor = Colors.green.withOpacity(0.2);
+            break;
+          case 'Ongoing':
+            chipColor = Colors.orange.withOpacity(0.2);
+            break;
+          default:
+            chipColor = Colors.grey.withOpacity(0.2);
+        }
+
+        Color borderColor;
+        switch (status) {
+          case 'Completed':
+            borderColor = Colors.green;
+            break;
+          case 'Ongoing':
+            borderColor = Colors.orange;
+            break;
+          default:
+            borderColor = Colors.grey;
+        }
+
+        return Chip(
+          label: Text(
+            "$name (${status.toUpperCase()})",
+            style: AppTextStyle.bodyText2.copyWith(
+              color: AppColors.blackColor,
+              fontSize: 10,
+            ),
+          ),
+          backgroundColor: chipColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: borderColor),
+          ),
+          padding: const EdgeInsets.all(4),
+          visualDensity: VisualDensity.compact,
+        );
+      }).toList(),
+    );
+  }
+}

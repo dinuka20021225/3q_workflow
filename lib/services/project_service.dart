@@ -1,0 +1,145 @@
+import 'package:_3q_workflow/models/task_model.dart';
+import 'package:_3q_workflow/models/user_model.dart';
+import 'package:_3q_workflow/widgets/helper_function.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import '../models/project_model.dart';
+
+class ProjectService {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  // In your ProjectService or wherever you create projects
+  Future<String> createProject(
+      ProjectModel project, UserModel currentUser) async {
+    try {
+      final projectWithCreator = ProjectModel(
+        projectName: project.projectName,
+        projectDescription: project.projectDescription,
+        createdById: currentUser.id,
+        createdByName: currentUser.name, // Make sure to use the user's name
+      );
+
+      final docRef = await _firestore
+          .collection('projects')
+          .add(projectWithCreator.toJson());
+      return docRef.id;
+    } catch (e) {
+      throw Exception('Failed to create project: $e');
+    }
+  }
+
+  // pdate existing project
+  Future<void> updateProject(String projectId, ProjectModel project) async {
+    try {
+      await _firestore
+          .collection('projects')
+          .doc(projectId)
+          .update(project.toJson());
+    } catch (e) {
+      throw Exception('Failed to update project: $e');
+    }
+  }
+
+  // Listen to all projects
+  Stream<List<ProjectModel>> getProjectsStream() {
+    return _firestore
+        .collection('projects')
+        .snapshots()
+        .map(_mapSnapshotToProjects);
+  }
+
+  // Get ongoing projects only
+  Stream<List<ProjectModel>> getOngoingProjectsStream() {
+    return _firestore
+        .collection('projects')
+        .where('isCompleted', isEqualTo: false)
+        .snapshots()
+        .map(_mapSnapshotToProjects);
+  }
+
+  // Get completed projects only
+  Stream<List<ProjectModel>> getCompletedProjectsStream() {
+    return _firestore
+        .collection('projects')
+        .where('isCompleted', isEqualTo: true)
+        .snapshots()
+        .map(_mapSnapshotToProjects);
+  }
+
+  // Get a specific project by ID
+  Future<ProjectModel> getProjectById(String projectId) async {
+    try {
+      final doc = await _firestore.collection('projects').doc(projectId).get();
+      return ProjectModel.fromJson({...doc.data()!, 'id': doc.id});
+    } catch (e) {
+      throw Exception('Failed to get project: $e');
+    }
+  }
+
+  // Get all projects (non-stream)
+  Future<List<ProjectModel>> getAllProjects() async {
+    try {
+      final querySnapshot = await _firestore.collection('projects').get();
+      return _mapDocsToProjects(querySnapshot.docs);
+    } catch (e) {
+      throw Exception('Failed to get all projects: $e');
+    }
+  }
+
+  // Delete a project and its tasks (subcollection)
+  Future<void> deleteProjectWithTasks(String projectId) async {
+    final WriteBatch batch = _firestore.batch();
+    try {
+      final projectRef = _firestore.collection('projects').doc(projectId);
+      final tasksSnapshot = await projectRef.collection('tasks').get();
+
+      for (final doc in tasksSnapshot.docs) {
+        batch.delete(doc.reference);
+      }
+
+      batch.delete(projectRef);
+      await batch.commit();
+    } catch (e) {
+      throw Exception('Failed to delete project and tasks: $e');
+    }
+  }
+
+  // Mark project as completed
+  Future<void> markProjectAsCompleted(String projectId) async {
+    try {
+      await _firestore.collection('projects').doc(projectId).update({
+        'isCompleted': true,
+        'updatedAt': DateTime.now(),
+      });
+    } catch (e) {
+      throw Exception('Failed to mark project as completed: $e');
+    }
+  }
+
+  // Helper: Map snapshot to list of ProjectModel
+  List<ProjectModel> _mapDocsToProjects(List<QueryDocumentSnapshot> docs) {
+    return docs.map((doc) {
+      return ProjectModel.fromJson(
+          {...doc.data() as Map<String, dynamic>, 'id': doc.id});
+    }).toList();
+  }
+
+  List<ProjectModel> _mapSnapshotToProjects(QuerySnapshot snapshot) {
+    return _mapDocsToProjects(snapshot.docs);
+  }
+
+  Future<void> updateProjectCompletion(
+      String projectId, List<TaskModel> tasks) async {
+    final allCompleted = tasks.every((task) => task.status == 'Completed');
+    final completionDate =
+        allCompleted ? calculateProjectCompletionDate(tasks) : null;
+
+    await FirebaseFirestore.instance
+        .collection('projects')
+        .doc(projectId)
+        .update({
+      'isCompleted': allCompleted,
+      'completedDate': completionDate,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+}

@@ -27,7 +27,7 @@ class ProjectService {
     }
   }
 
-  // pdate existing project
+  // Update existing project
   Future<void> updateProject(String projectId, ProjectModel project) async {
     try {
       await _firestore

@@ -14,6 +14,7 @@ class ProjectCard extends StatelessWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onTap;
   final bool showCompletedDate;
+  final DateTime? createdAt;
 
   const ProjectCard({
     super.key,
@@ -23,6 +24,7 @@ class ProjectCard extends StatelessWidget {
     this.onDelete,
     this.onTap,
     this.showCompletedDate = false,
+    this.createdAt,
   });
 
   @override
@@ -122,8 +124,16 @@ class ProjectCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // Creator badge
-                  _buildCreatorBadge(project.createdByName),
+                  // Creator and creation date row
+                  Row(
+                    children: [
+                      _buildCreatorBadge(project.createdByName),
+                      if (createdAt != null) ...[
+                        const SizedBox(width: 12),
+                        _buildCreationDate(createdAt!),
+                      ],
+                    ],
+                  ),
 
                   const SizedBox(height: 12),
 
@@ -146,6 +156,28 @@ class ProjectCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildCreationDate(DateTime creationDate) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          FontAwesomeIcons.calendarPlus,
+          size: 14,
+          color: AppColors.greyColor,
+        ),
+        const SizedBox(width: 8),
+        Text(
+          _formatDate(creationDate),
+          style: AppTextStyle.bodyText2.copyWith(
+            fontWeight: FontWeight.w600,
+            color: AppColors.greyColor,
+            fontSize: 14,
+          ),
+        ),
+      ],
     );
   }
 

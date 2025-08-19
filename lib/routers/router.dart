@@ -42,7 +42,10 @@ class RouterClass {
           ),
           GoRoute(
             path: "/mainPage",
-            builder: (context, state) => MainPage(),
+            builder: (context, state) {
+              final tabIndex = state.uri.queryParameters['tab'] ?? '0';
+              return MainPage(initialTabIndex: int.tryParse(tabIndex) ?? 0);
+            },
           ),
           GoRoute(
             path: "/signin",

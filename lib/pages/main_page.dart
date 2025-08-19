@@ -8,8 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class MainPage extends StatefulWidget {
+  final int initialTabIndex;
   const MainPage({
     super.key,
+    this.initialTabIndex = 0,
   });
 
   @override
@@ -17,7 +19,13 @@ class MainPage extends StatefulWidget {
 }
 
 class _MainPageState extends State<MainPage> {
-  int _currentIndex = 0;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialTabIndex;
+  }
 
   final List<Widget> _pages = [
     HomePage(),
@@ -50,7 +58,7 @@ class _MainPageState extends State<MainPage> {
         items: const [
           BottomNavigationBarItem(
             icon: FaIcon(
-              FontAwesomeIcons.house,
+              FontAwesomeIcons.houseChimney,
             ),
             label: 'Home',
           ),

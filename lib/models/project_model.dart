@@ -7,7 +7,7 @@ class ProjectModel {
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool isCompleted;
-  final DateTime? completedDate; // Add this
+  final DateTime? completedDate;
   final String createdById;
   final String createdByName;
 

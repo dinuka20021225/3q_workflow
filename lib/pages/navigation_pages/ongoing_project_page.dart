@@ -127,6 +127,9 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
       List<ProjectModel> projects) async {
     List<Widget> widgets = [];
 
+    // Sort projects by createdAt in descending order (newest first)
+    projects.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
     for (final project in projects) {
       final tasks = await _taskService.getTasksOnce(project.id!);
       final completed =
@@ -139,6 +142,7 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 15),
             child: ProjectCard(
+              createdAt: project.createdAt,
               project: project,
               tasks: tasks,
               isAdmin: _isAdmin,
@@ -147,7 +151,6 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                 'project': project,
                 'task': null,
               }),
-             
             ),
           ),
         );

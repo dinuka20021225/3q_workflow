@@ -7,8 +7,9 @@ import 'package:_3q_workflow/services/auth_service.dart';
 import 'package:_3q_workflow/services/project_service.dart';
 import 'package:_3q_workflow/services/task_service.dart';
 import 'package:_3q_workflow/services/user_service.dart';
-import 'package:_3q_workflow/widgets/confirmationDialog.dart';
 import 'package:_3q_workflow/widgets/custom_text_button.dart';
+import 'package:_3q_workflow/widgets/home_page_drawer.dart';
+import 'package:_3q_workflow/widgets/progress_card.dart';
 import 'package:_3q_workflow/widgets/project_card.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -68,6 +69,24 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    // Sign out
+    Future<void> _signOut(BuildContext context) async {
+      try {
+        await AuthService().signOut();
+        if (mounted) {
+          GoRouter.of(context).go("/signin");
+        }
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text("Sign out successfully")));
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to sign out: $e')),
+          );
+        }
+      }
+    }
+
     return Scaffold(
       backgroundColor: AppColors.whiteColor,
       appBar: AppBar(
@@ -128,7 +147,11 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ),
-      drawer: _buildDrawer(context),
+      drawer: buildDrawerWithFuture(
+        context,
+        loadDataFuture: _loadDataFuture,
+        onSignOut: () => _signOut(context),
+      ),
       body: FutureBuilder(
         future: _loadDataFuture,
         builder: (context, snapshot) {
@@ -155,11 +178,18 @@ class _HomePageState extends State<HomePage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _buildStatCard(
-                        "Projects", projectCount, FontAwesomeIcons.folder),
-                    _buildStatCard("Completed", completedTasks,
-                        FontAwesomeIcons.checkCircle),
-                    _buildStatCard("Users", userCount, FontAwesomeIcons.users),
+                    ProgressCard(
+                        label: "Projects",
+                        value: projectCount,
+                        icon: FontAwesomeIcons.folder),
+                    ProgressCard(
+                        label: "Completed",
+                        value: completedTasks,
+                        icon: FontAwesomeIcons.checkCircle),
+                    ProgressCard(
+                        label: "Users",
+                        value: userCount,
+                        icon: FontAwesomeIcons.users),
                   ],
                 ),
                 const SizedBox(height: 24),
@@ -220,113 +250,6 @@ class _HomePageState extends State<HomePage> {
         backgroundColor: AppColors.primaryColor,
         onPressed: () {},
         child: const Icon(Icons.add, color: Colors.white),
-      ),
-    );
-  }
-
-  // Drawer widget
-  Widget _buildDrawer(BuildContext context) {
-    return FutureBuilder(
-      future: _loadDataFuture,
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const Drawer(
-              child: Center(child: CircularProgressIndicator()));
-        }
-
-        final user = snapshot.data!['user'] as UserModel;
-
-        return Drawer(
-          child: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              UserAccountsDrawerHeader(
-                accountName: Text(user.name),
-                accountEmail: Text(user.email),
-                currentAccountPicture: Image.network(user.profilePictureUrl),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryColor,
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.person),
-                title: const Text('Profile'),
-                onTap: () {
-                  Navigator.pop(context); // Close the drawer
-                  // Navigate to profile page
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.settings),
-                title: const Text('Settings'),
-                onTap: () {
-                  Navigator.pop(context);
-                  // Add settings navigation here
-                },
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.logout),
-                title: const Text('Sign Out'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _signOut(context);
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  // Sign out
-  Future<void> _signOut(BuildContext context) async {
-    try {
-      await AuthService().signOut();
-      if (mounted) {
-        GoRouter.of(context).go("/signin");
-      }
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text("Sign out successfully")));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to sign out: $e')),
-        );
-      }
-    }
-  }
-
-  Widget _buildStatCard(String label, int value, IconData icon) {
-    return Expanded(
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.whiteColor,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 6,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: AppColors.primaryColor, size: 22),
-            const SizedBox(height: 8),
-            Text("$value",
-                style: AppTextStyle.headline2
-                    .copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text(label,
-                style: AppTextStyle.bodyText2
-                    .copyWith(color: AppColors.greyColor)),
-          ],
-        ),
       ),
     );
   }

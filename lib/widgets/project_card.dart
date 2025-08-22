@@ -8,6 +8,7 @@ import '../models/project_model.dart';
 import '../models/task_model.dart';
 
 class ProjectCard extends StatelessWidget {
+  // Properties
   final ProjectModel project;
   final List<TaskModel> tasks;
   final bool isAdmin;
@@ -29,29 +30,24 @@ class ProjectCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Calculate completion statistics
     final completedCount =
         tasks.where((task) => task.status == 'Completed').length;
     final totalTasks = tasks.length;
     final completionPercent =
         totalTasks == 0 ? 0.0 : completedCount / totalTasks;
 
+    // Return appropriate card type based on user role
     return isAdmin
         ? _buildSlidableCard(context, completionPercent)
-        : _buildStandardCard(completionPercent);
+        : _buildStandardCard(completionPercent, context);
   }
 
-  DateTime? _calculateCompletionDate() {
-    final completedTasks = tasks
-        .where(
-            (task) => task.status == 'Completed' && task.actualEndDate != null)
-        .toList();
+  // ======================
+  // MAIN CARD BUILDERS
+  // ======================
 
-    if (completedTasks.isEmpty) return null;
-
-    completedTasks.sort((a, b) => b.actualEndDate!.compareTo(a.actualEndDate!));
-    return completedTasks.first.actualEndDate;
-  }
-
+  /// Builds a slidable card with delete functionality (for admin users)
   Widget _buildSlidableCard(BuildContext context, double completionPercent) {
     return Slidable(
       key: ValueKey(project.id),
@@ -69,21 +65,25 @@ class ProjectCard extends StatelessWidget {
           ),
         ],
       ),
-      child: _buildCardContent(completionPercent),
+      child: _buildCardContent(completionPercent, context),
     );
   }
 
-  Widget _buildStandardCard(double completionPercent) {
-    return _buildCardContent(completionPercent);
+  /// Builds a standard non-slidable card (for regular users)
+  Widget _buildStandardCard(double completionPercent, BuildContext context) {
+    return _buildCardContent(completionPercent, context);
   }
 
-  Widget _buildCardContent(double completionPercent) {
+  /// Builds the core content of the card (shared between both card types)
+  Widget _buildCardContent(double completionPercent, BuildContext context) {
+    // Calculate completion status
     final derivedCompletionDate = _calculateCompletionDate();
     final displayCompletionDate =
         project.completedDate ?? derivedCompletionDate;
     final isCompleted = project.isCompleted || derivedCompletionDate != null;
 
     return GestureDetector(
+      // todo
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(15),
@@ -102,7 +102,7 @@ class ProjectCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Left side - Project info
+            // Left section - Project information
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,32 +124,34 @@ class ProjectCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // Creator and creation date row
+                  // Project creator badge
                   _buildCreatorBadge(project.createdByName),
-
                   const SizedBox(height: 12),
 
-                  // Show assigned users if not completed, completion date if completed
+                  // Assigned users
                   _assignedUsersAvatars(),
-                  SizedBox(height: 12),
-                  if (isCompleted &&
-                      displayCompletionDate != null &&
-                      showCompletedDate)
-                    _buildCompletedDate(displayCompletionDate),
-
-                  SizedBox(height: 12),
-                  if (createdAt != null) ...[
-                    //const SizedBox(width: 12),
-                    _buildCreationDate(createdAt!),
-                  ],
                 ],
               ),
             ),
 
-            // Right side - Progress indicator
-            Padding(
-              padding: const EdgeInsets.only(left: 12),
-              child: _buildEnlargedCircularProgress(completionPercent),
+            // Right section - Progress indicator and dates
+            Column(
+              children: [
+                // Progress indicator
+                Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: _buildEnlargedCircularProgress(completionPercent),
+                ),
+                const SizedBox(height: 8),
+
+                // Date information (creation or completion)
+                if (createdAt != null ||
+                    (isCompleted &&
+                        displayCompletionDate != null &&
+                        showCompletedDate))
+                  _buildDateInfo(
+                      createdAt, isCompleted ? displayCompletionDate : null),
+              ],
             ),
           ],
         ),
@@ -157,49 +159,30 @@ class ProjectCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCreationDate(DateTime creationDate) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          FontAwesomeIcons.calendar,
-          size: 18,
-          color: AppColors.primaryColor,
-        ),
-        const SizedBox(width: 8),
-        Text(
-          "created on:\n${_formatDate(creationDate)}",
-          style: AppTextStyle.bodyText2.copyWith(
-            color: AppColors.primaryColor,
-          ),
-        ),
-      ],
-    );
+  // ======================
+  // HELPER METHODS
+  // ======================
+
+  /// Calculates the completion date based on the latest completed task
+  DateTime? _calculateCompletionDate() {
+    final completedTasks = tasks
+        .where(
+            (task) => task.status == 'Completed' && task.actualEndDate != null)
+        .toList();
+
+    if (completedTasks.isEmpty) return null;
+
+    // Find the latest completion date
+    completedTasks.sort((a, b) => b.actualEndDate!.compareTo(a.actualEndDate!));
+    return completedTasks.first.actualEndDate;
   }
 
-  Widget _buildCompletedDate(DateTime completionDate) {
-    return Row(
-      children: [
-        Icon(
-          FontAwesomeIcons.calendarCheck,
-          size: 18,
-          color: AppColors.primaryColor,
-        ),
-        const SizedBox(width: 8),
-        Text(
-          'Completed on:\n${_formatDate(completionDate)}',
-          style: AppTextStyle.bodyText2.copyWith(
-            color: AppColors.primaryColor,
-          ),
-        ),
-      ],
-    );
-  }
-
+  /// Formats a DateTime object into a readable string
   String _formatDate(DateTime date) {
     return '${_getDaySuffix(date.day)} ${_getMonthName(date.month)} ${date.year}';
   }
 
+  /// Returns the abbreviated month name
   String _getMonthName(int month) {
     const months = [
       'Jan',
@@ -218,6 +201,7 @@ class ProjectCard extends StatelessWidget {
     return months[month - 1];
   }
 
+  /// Returns the appropriate suffix for a day number
   String _getDaySuffix(int day) {
     if (day >= 11 && day <= 13) {
       return '${day}th';
@@ -234,6 +218,11 @@ class ProjectCard extends StatelessWidget {
     }
   }
 
+  // ======================
+  // UI COMPONENTS
+  // ======================
+
+  /// Builds the circular progress indicator showing completion percentage
   Widget _buildEnlargedCircularProgress(double completionPercent) {
     return Column(
       children: [
@@ -253,6 +242,8 @@ class ProjectCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
+
+        // Task completion count
         if (tasks.isNotEmpty)
           Row(
             children: [
@@ -270,6 +261,7 @@ class ProjectCard extends StatelessWidget {
     );
   }
 
+  /// Builds the project creator badge
   Widget _buildCreatorBadge(String creatorName) {
     final displayName = creatorName.trim().isEmpty ? 'Unknown' : creatorName;
 
@@ -305,6 +297,36 @@ class ProjectCard extends StatelessWidget {
     );
   }
 
+  /// Builds the date information (creation or completion)
+  Widget _buildDateInfo(DateTime? creationDate, DateTime? completionDate) {
+    // Show completion date if available, otherwise show creation date
+    final displayDate = completionDate ?? creationDate;
+    final isCompletionDate = completionDate != null;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          isCompletionDate
+              ? FontAwesomeIcons.calendarCheck
+              : FontAwesomeIcons.calendar,
+          size: 18,
+          color: AppColors.primaryColor,
+        ),
+        const SizedBox(width: 8),
+        Text(
+          isCompletionDate
+              ? "completed on:\n${_formatDate(displayDate!)}"
+              : "created on:\n${_formatDate(displayDate!)}",
+          style: AppTextStyle.bodyText2.copyWith(
+            color: AppColors.primaryColor,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Builds the assigned users avatars with their status
   Widget _assignedUsersAvatars() {
     if (tasks.isEmpty) {
       return Text(
@@ -323,6 +345,7 @@ class ProjectCard extends StatelessWidget {
         final currentStatus = task.status;
         final currentEndDate = task.actualEndDate ?? task.endDate;
 
+        // Update user status if this task is more recent
         if (!userStatusMap.containsKey(userId) ||
             ((userStatusMap[userId]!['endDate'] == null ||
                 currentEndDate.isAfter(userStatusMap[userId]!['endDate'])))) {
@@ -335,33 +358,28 @@ class ProjectCard extends StatelessWidget {
       }
     }
 
+    // Create chips for each user with their status
     return Wrap(
       spacing: 2.0,
       children: userStatusMap.entries.map((entry) {
         final name = entry.value['name'] ?? 'Unknown';
         final status = entry.value['status'] ?? 'Not Started';
 
+        // Determine colors based on status
         Color chipColor;
+        Color borderColor;
+
         switch (status) {
           case 'Completed':
             chipColor = Colors.green.withOpacity(0.2);
-            break;
-          case 'Ongoing':
-            chipColor = Colors.orange.withOpacity(0.2);
-            break;
-          default:
-            chipColor = Colors.grey.withOpacity(0.2);
-        }
-
-        Color borderColor;
-        switch (status) {
-          case 'Completed':
             borderColor = Colors.green;
             break;
           case 'Ongoing':
+            chipColor = Colors.orange.withOpacity(0.2);
             borderColor = Colors.orange;
             break;
           default:
+            chipColor = Colors.grey.withOpacity(0.2);
             borderColor = Colors.grey;
         }
 

@@ -1,4 +1,6 @@
+import 'package:_3q_workflow/provider/home_data_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/models/user_model.dart';
 
@@ -28,29 +30,33 @@ class CustomDrawer extends StatelessWidget {
             accountName: Text(user.name),
             accountEmail: Text(user.email),
             currentAccountPicture: CircleAvatar(
-              backgroundImage: NetworkImage(user.profilePictureUrl),
+              backgroundImage: user.profilePictureUrl.isNotEmpty
+                  ? NetworkImage(user.profilePictureUrl)
+                  : null,
+              child: user.profilePictureUrl.isEmpty
+                  ? const Icon(Icons.person, color: Colors.white)
+                  : null,
             ),
             decoration: BoxDecoration(
               color: AppColors.primaryColor,
             ),
           ),
-          ListTile(
-            leading: const Icon(Icons.person),
-            title: const Text('Profile'),
-            onTap: () {
-              Navigator.pop(context);
-              onProfileTap?.call();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.settings),
-            title: const Text('Settings'),
-            onTap: () {
-              Navigator.pop(context);
-              onSettingsTap?.call();
-            },
-          ),
-          // Add any additional tiles if provided
+          // ListTile(
+          //   leading: const Icon(Icons.person),
+          //   title: const Text('Profile'),
+          //   onTap: () {
+          //     Navigator.pop(context);
+          //     onProfileTap?.call();
+          //   },
+          // ),
+          // ListTile(
+          //   leading: const Icon(Icons.settings),
+          //   title: const Text('Settings'),
+          //   onTap: () {
+          //     Navigator.pop(context);
+          //     onSettingsTap?.call();
+          //   },
+          // ),
           if (additionalTiles != null) ...additionalTiles!,
           const Divider(),
           ListTile(
@@ -67,38 +73,31 @@ class CustomDrawer extends StatelessWidget {
   }
 }
 
-// Usage example with FutureBuilder
-Widget buildDrawerWithFuture(
+// Drawer using provider
+Widget buildDrawerWithProvider(
   BuildContext context, {
-  required Future<Map<String, dynamic>> loadDataFuture,
   required VoidCallback onSignOut,
   VoidCallback? onProfileTap,
   VoidCallback? onSettingsTap,
   List<Widget>? additionalTiles,
 }) {
-  return FutureBuilder(
-    future: loadDataFuture,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState == ConnectionState.waiting) {
-        return const Drawer(child: Center(child: CircularProgressIndicator()));
+  return Consumer<HomeDataProvider>(
+    builder: (context, provider, _) {
+      if (provider.loading) {
+        return const Drawer(
+          child: Center(child: CircularProgressIndicator()),
+        );
       }
 
-      if (snapshot.hasError) {
+      if (provider.error != null) {
         return Drawer(
           child: Center(
-            child: Text('Error: ${snapshot.error}'),
+            child: Text('Error: ${provider.error}'),
           ),
         );
       }
 
-      if (!snapshot.hasData) {
-        return const Drawer(
-          child: Center(child: Text('No data available')),
-        );
-      }
-
-      final user = snapshot.data!['user'] as UserModel;
-
+      final user = provider.user!;
       return CustomDrawer(
         user: user,
         onSignOut: onSignOut,

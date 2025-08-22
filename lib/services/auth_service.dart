@@ -79,6 +79,7 @@ class AuthService {
   Future<void> signOut() async {
     try {
       await _auth.signOut();
+      
     } catch (e) {
       print("Sign out error: $e");
       throw Exception("Failed to sign out");
@@ -173,5 +174,22 @@ class AuthService {
       print("Firestore save error: $e");
       throw Exception("Failed to save user data");
     }
+  }
+
+  Stream<UserModel> getCurrentUserStream() {
+    return _auth.authStateChanges().asyncMap((user) async {
+      if (user != null) {
+        try {
+          final doc = await _firestore.collection('users').doc(user.uid).get();
+          if (doc.exists) {
+            return UserModel.fromJson({...doc.data()!, 'id': doc.id});
+          }
+        } catch (e) {
+          print("Error fetching user data: $e");
+        }
+      }
+      return UserModel
+          .empty(); // You'll need to add this factory method to UserModel
+    });
   }
 }

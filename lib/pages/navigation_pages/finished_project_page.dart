@@ -1,6 +1,7 @@
 import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/models/project_model.dart';
+import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/services/project_service.dart';
 import 'package:_3q_workflow/services/task_service.dart';
 import 'package:_3q_workflow/services/auth_service.dart';
@@ -23,18 +24,32 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
   final TaskService _taskService = TaskService();
   final AuthService _authService = AuthService();
   bool _isAdmin = false;
+  String? _currentUserId;
+  bool _showOnlyMyTasks = false;
 
   @override
   void initState() {
     super.initState();
     _checkAdminStatus();
+    _getCurrentUserId();
+  }
+
+  Future<void> _getCurrentUserId() async {
+    final user = await _authService.getCurrentUser();
+    if (mounted) {
+      setState(() {
+        _currentUserId = user?.uid;
+      });
+    }
   }
 
   Future<void> _checkAdminStatus() async {
     final isAdmin = await _authService.isAdmin();
-    setState(() {
-      _isAdmin = isAdmin;
-    });
+    if (mounted) {
+      setState(() {
+        _isAdmin = isAdmin;
+      });
+    }
   }
 
   Future<void> _deleteProject(String projectId) async {
@@ -46,7 +61,7 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
       return;
     }
 
-    bool confirm = await showDialog(
+    final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Confirm Deletion'),
@@ -65,7 +80,7 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
       ),
     );
 
-    if (!confirm) return;
+    if (confirm != true) return;
 
     try {
       await _projectService.deleteProjectWithTasks(projectId);
@@ -76,6 +91,14 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
       if (mounted) {
         UtilsFunctions().showSnackBar(context, "Deletion Error: $e");
       }
+    }
+  }
+
+  Stream<List<ProjectModel>> _getProjectsStream() {
+    if (_showOnlyMyTasks && _currentUserId != null) {
+      return _projectService.getFinishedProjectsWithUserTasks(_currentUserId!);
+    } else {
+      return _projectService.getProjectsStream();
     }
   }
 
@@ -93,7 +116,7 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
         child: Padding(
           padding: const EdgeInsets.all(15),
           child: StreamBuilder<List<ProjectModel>>(
-            stream: _projectService.getProjectsStream(),
+            stream: _getProjectsStream(),
             builder: (context, projectSnapshot) {
               if (projectSnapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
@@ -103,66 +126,65 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
                 return _buildEmptyState();
               }
 
-              return FutureBuilder<List<Widget>>(
-                future: _buildFinishedProjects(projectSnapshot.data!),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
+              final projects = projectSnapshot.data!;
+              projects.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-                  return snapshot.data!.isEmpty
-                      ? _buildEmptyState()
-                      : ListView(children: snapshot.data!);
-                },
+              return ListView(
+                children: projects.map((project) {
+                  return StreamBuilder<List<TaskModel>>(
+                    stream: _taskService.getTasksForProject(project.id!),
+                    builder: (context, taskSnapshot) {
+                      if (taskSnapshot.connectionState ==
+                          ConnectionState.waiting) {
+                        return const SizedBox();
+                      }
+
+                      if (!taskSnapshot.hasData) return const SizedBox();
+
+                      final tasks = taskSnapshot.data!;
+                      final completed = tasks
+                          .where((task) => task.status == 'Completed')
+                          .length;
+                      final totalTasks = tasks.length;
+
+                      if (totalTasks > 0 && completed == totalTasks) {
+                        final completionDate =
+                            calculateProjectCompletionDate(tasks);
+
+                        final completedProject = project.copyWith(
+                          isCompleted: true,
+                          completedDate: completionDate ?? DateTime.now(),
+                        );
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 15),
+                          child: ProjectCard(
+                            project: completedProject,
+                            tasks: tasks,
+                            isAdmin: _isAdmin,
+                            onDelete: () => _deleteProject(project.id!),
+                            showCompletedDate: true,
+                            onTap: () {
+                              GoRouter.of(context)
+                                  .push("/projectDetail", extra: {
+                                'project': project,
+                                'task': tasks.isNotEmpty ? tasks.first : null,
+                              });
+                            },
+                          ),
+                        );
+                      }
+
+                      return const SizedBox();
+                    },
+                  );
+                }).toList(),
               );
             },
           ),
         ),
       ),
     );
-  }
-
-  Future<List<Widget>> _buildFinishedProjects(
-      List<ProjectModel> projects) async {
-    final widgets = <Widget>[];
-
-    for (final project in projects) {
-      final tasks = await _taskService.getTasksOnce(project.id!);
-      final completed =
-          tasks.where((task) => task.status == 'Completed').length;
-      final totalTasks = tasks.length;
-
-      // Only include projects with at least one task that's 100% complete
-      if (totalTasks > 0 && completed == totalTasks) {
-        // Calculate the completion date (latest task completion date)
-        final completionDate = calculateProjectCompletionDate(tasks);
-
-        // Create a copy of the project with the completion date set
-        final completedProject = project.copyWith(
-          isCompleted: true,
-          completedDate: completionDate ?? DateTime.now(),
-        );
-
-        widgets.add(
-          Padding(
-            padding: const EdgeInsets.only(bottom: 15),
-            child: ProjectCard(
-              project: completedProject,
-              tasks: tasks,
-              isAdmin: _isAdmin,
-              onDelete: () => _deleteProject(project.id!),
-              onTap: () => context.push('/projectDetail', extra: {
-                'project': completedProject,
-                'task': null,
-              }),
-              showCompletedDate: true,
-            ),
-          ),
-        );
-      }
-    }
-
-    return widgets;
   }
 
   Widget _buildEmptyState() {
@@ -177,12 +199,16 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
           ),
           const SizedBox(height: 10),
           Text(
-            'No finished projects',
+            _showOnlyMyTasks
+                ? 'No projects assign to you'
+                : 'No finished projects',
             style: AppTextStyle.headline3,
           ),
           const SizedBox(height: 10),
           Text(
-            'All projects are still ongoing or no tasks completed yet.',
+            _showOnlyMyTasks
+                ? 'You don\'t have any assigned tasks in finished projects.'
+                : 'All projects are still ongoing or no tasks completed yet.',
             style: AppTextStyle.bodyText1,
             textAlign: TextAlign.center,
           ),

@@ -3,6 +3,7 @@ import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/models/project_model.dart';
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/models/user_model.dart';
+import 'package:_3q_workflow/pages/main_page.dart';
 import 'package:_3q_workflow/services/auth_service.dart';
 import 'package:_3q_workflow/services/project_service.dart';
 import 'package:_3q_workflow/services/task_service.dart';
@@ -28,7 +29,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _loadDataFuture = _loadData(); // Load once and cache the Future
+    _loadDataFuture = _loadData(); // preload once
   }
 
   Future<Map<String, dynamic>> _loadData() async {
@@ -40,6 +41,7 @@ class _HomePageState extends State<HomePage> {
 
     final completedTasks = tasks.where((t) => t.status == 'Completed').length;
 
+    // Gather only ongoing projects
     List<Map<String, dynamic>> ongoingProjectsWithTasks = [];
     for (final project in projects) {
       final taskList =
@@ -67,26 +69,27 @@ class _HomePageState extends State<HomePage> {
     };
   }
 
-  @override
-  Widget build(BuildContext context) {
-    // Sign out
-    Future<void> _signOut(BuildContext context) async {
-      try {
-        await AuthService().signOut();
-        if (mounted) {
-          GoRouter.of(context).go("/signin");
-        }
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text("Sign out successfully")));
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to sign out: $e')),
-          );
-        }
+  // Reusable sign out
+  Future<void> _signOut(BuildContext context) async {
+    try {
+      await AuthService().signOut();
+      if (mounted) {
+        GoRouter.of(context).go("/signin");
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Signed out successfully")),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to sign out: $e')),
+        );
       }
     }
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.whiteColor,
       appBar: AppBar(
@@ -97,60 +100,25 @@ class _HomePageState extends State<HomePage> {
           future: _loadDataFuture,
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
-              return Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: AppColors.primaryColor.withOpacity(0.5),
-                    child: Icon(Icons.person),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text("Loading...", style: AppTextStyle.headline2),
-                      Text("Please wait...",
-                          style: AppTextStyle.bodyText2
-                              .copyWith(color: AppColors.greyColor)),
-                    ],
-                  ),
-                ],
-              );
+              return _buildLoadingHeader();
             }
             final user = snapshot.data!['user'] as UserModel;
-            return Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: AppColors.primaryColor.withOpacity(0.2),
-                  child: Image(
-                    image: NetworkImage(user.profilePictureUrl),
-                    //fit: BoxFit.cover,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text("Hi, ${user.name} 👋", style: AppTextStyle.headline2),
-                    Text("Welcome back to 3Q Workflow",
-                        style: AppTextStyle.bodyText2
-                            .copyWith(color: AppColors.greyColor)),
-                  ],
-                ),
-              ],
-            );
+            return _buildHeader(user);
           },
         ),
-        actions: [
-          IconButton(
-            onPressed: () {},
-            icon: Icon(FontAwesomeIcons.bell, color: AppColors.blackColor),
-          ),
-        ],
       ),
-      drawer: buildDrawerWithFuture(
-        context,
-        loadDataFuture: _loadDataFuture,
-        onSignOut: () => _signOut(context),
+      drawer: FutureBuilder(
+        future: _loadDataFuture,
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) {
+            return const SizedBox.shrink();
+          }
+          final user = snapshot.data!['user'] as UserModel;
+          return CustomDrawer(
+            user: user,
+            onSignOut: () => _signOut(context),
+          );
+        },
       ),
       body: FutureBuilder(
         future: _loadDataFuture,
@@ -159,97 +127,174 @@ class _HomePageState extends State<HomePage> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text("Error: ${snapshot.error}"));
+            return Center(
+              child: Text("Error: ${snapshot.error}",
+                  style: AppTextStyle.bodyText1),
+            );
           }
 
           final data = snapshot.data!;
-          final projectCount = data['projectCount'] as int;
-          final completedTasks = data['completedTasks'] as int;
-          final userCount = data['userCount'] as int;
-          final ongoingProjects =
-              data['ongoingProjects'] as List<Map<String, dynamic>>;
-
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Quick Stats
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    ProgressCard(
-                        label: "Projects",
-                        value: projectCount,
-                        icon: FontAwesomeIcons.folder),
-                    ProgressCard(
-                        label: "Completed",
-                        value: completedTasks,
-                        icon: FontAwesomeIcons.checkCircle),
-                    ProgressCard(
-                        label: "Users",
-                        value: userCount,
-                        icon: FontAwesomeIcons.users),
-                  ],
-                ),
-                const SizedBox(height: 24),
-
-                // Recent Projects Section
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text("Recent Projects", style: AppTextStyle.headline2),
-                    CustomTextButton(
-                      text: "See All",
-                      onPressed: () {
-                        context.go('/mainPage?tab=1');
-                      },
-                    )
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                if (ongoingProjects.isEmpty)
-                  Center(
-                    child: Text("No ongoing projects 🎉",
-                        style: AppTextStyle.bodyText2),
-                  )
-                else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount:
-                        ongoingProjects.length > 3 ? 3 : ongoingProjects.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 16),
-                    itemBuilder: (context, index) {
-                      final projectData = ongoingProjects[index];
-                      final project = projectData['project'] as ProjectModel;
-                      final tasks = projectData['tasks'] as List<TaskModel>;
-
-                      return ProjectCard(
-                        project: project,
-                        tasks: tasks,
-                        isAdmin: true,
-                        createdAt: project.createdAt,
-                        showCompletedDate: false,
-                        onTap: () {
-                          GoRouter.of(context).push("/projectDetail", extra: {
-                            'project': project,
-                            'task': tasks.isNotEmpty ? tasks.first : null,
-                          });
-                        },
-                      );
-                    },
-                  ),
-              ],
-            ),
-          );
+          return _buildBody(data);
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: AppColors.primaryColor,
-        onPressed: () {},
-        child: const Icon(Icons.add, color: Colors.white),
+    );
+  }
+
+  // Header while loading
+  Widget _buildLoadingHeader() {
+    return Row(
+      children: [
+        CircleAvatar(
+          backgroundColor: AppColors.primaryColor.withOpacity(0.5),
+          child: const Icon(Icons.person, color: Colors.white),
+        ),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Loading...", style: AppTextStyle.headline2),
+            Text("Please wait...",
+                style: AppTextStyle.bodyText2
+                    .copyWith(color: AppColors.greyColor)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // Header with user info
+  Widget _buildHeader(UserModel user) {
+    return Row(
+      children: [
+        CircleAvatar(
+          backgroundColor: AppColors.primaryColor.withOpacity(0.2),
+          backgroundImage: user.profilePictureUrl.isNotEmpty
+              ? NetworkImage(user.profilePictureUrl)
+              : null,
+          child: user.profilePictureUrl.isEmpty
+              ? const Icon(Icons.person, color: Colors.black54)
+              : null,
+        ),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Hi, ${user.name} 👋", style: AppTextStyle.headline2),
+            Text("Welcome back to 3Q Workflow",
+                style: AppTextStyle.bodyText2
+                    .copyWith(color: AppColors.greyColor)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // Main body content
+  Widget _buildBody(Map<String, dynamic> data) {
+    final projectCount = data['projectCount'] as int;
+    final completedTasks = data['completedTasks'] as int;
+    final userCount = data['userCount'] as int;
+    final ongoingProjects =
+        data['ongoingProjects'] as List<Map<String, dynamic>>;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Quick Stats
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              ProgressCard(
+                  label: "Projects",
+                  value: projectCount,
+                  icon: FontAwesomeIcons.folder),
+              ProgressCard(
+                  label: "Completed",
+                  value: completedTasks,
+                  icon: FontAwesomeIcons.checkCircle),
+              ProgressCard(
+                  label: "Users",
+                  value: userCount,
+                  icon: FontAwesomeIcons.users),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          // Recent Projects Section
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text("Recent Projects", style: AppTextStyle.headline2),
+              CustomTextButton(
+                text: "See All",
+                onPressed: () {
+                  // Access the MainPage state to change tab
+                  final mainPageState =
+                      context.findAncestorStateOfType<MainPageState>();
+                  if (mainPageState != null && mainPageState.mounted) {
+                    mainPageState
+                        .changeTab(1); // Switch to Ongoing tab (index 1)
+                  }
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          if (ongoingProjects.isEmpty)
+            _buildEmptyProjects()
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: ongoingProjects.length > 3
+                  ? 3
+                  : ongoingProjects.length, // show max 3
+              separatorBuilder: (_, __) => const SizedBox(height: 16),
+              itemBuilder: (context, index) {
+                final projectData = ongoingProjects[index];
+                final project = projectData['project'] as ProjectModel;
+                final tasks = projectData['tasks'] as List<TaskModel>;
+
+                return ProjectCard(
+                  project: project,
+                  tasks: tasks,
+                  isAdmin: false,
+                  createdAt: project.createdAt,
+                  showCompletedDate: false,
+                  onTap: () {
+                    GoRouter.of(context).push(
+                      "/projectDetail",
+                      extra: {
+                        'project': project,
+                        'task': null,
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  // Empty state for projects
+  Widget _buildEmptyProjects() {
+    return Center(
+      child: Column(
+        children: [
+          Icon(FontAwesomeIcons.clipboardList,
+              size: 60, color: AppColors.greyColor.withOpacity(0.5)),
+          const SizedBox(height: 10),
+          Text("No ongoing projects 🎉", style: AppTextStyle.headline3),
+          const SizedBox(height: 5),
+          Text("You're all caught up for now.",
+              style:
+                  AppTextStyle.bodyText2.copyWith(color: AppColors.greyColor)),
+        ],
       ),
     );
   }

@@ -5,7 +5,6 @@ import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:flutter/material.dart';
 import 'package:percent_indicator/percent_indicator.dart';
-// ignore: depend_on_referenced_packages
 import 'package:intl/intl.dart';
 
 class ProjectDetailPage extends StatefulWidget {

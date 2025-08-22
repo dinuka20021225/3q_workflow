@@ -125,4 +125,36 @@ class TaskService {
       'actualEndDate': Timestamp.fromDate(DateTime.now()),
     });
   }
+
+  Future<List<TaskModel>> getTasksAssignedToUserInProject(
+      String projectId, String userId) async {
+    try {
+      final querySnapshot = await _firestore
+          .collection('projects')
+          .doc(projectId)
+          .collection('tasks')
+          .where('assignedUserId', isEqualTo: userId)
+          .get();
+
+      return querySnapshot.docs.map((doc) {
+        return TaskModel.fromJson({...doc.data(), 'id': doc.id});
+      }).toList();
+    } catch (e) {
+      throw Exception('Failed to get user tasks in project: $e');
+    }
+  }
+
+  Stream<List<TaskModel>> getTasksStream() {
+    return _firestore
+        .collectionGroup('tasks')
+        .snapshots()
+        .map(_mapSnapshotToTasks);
+  }
+
+  List<TaskModel> _mapSnapshotToTasks(QuerySnapshot snapshot) {
+    return snapshot.docs.map((doc) {
+      return TaskModel.fromJson(
+          {...doc.data() as Map<String, dynamic>, 'id': doc.id});
+    }).toList();
+  }
 }

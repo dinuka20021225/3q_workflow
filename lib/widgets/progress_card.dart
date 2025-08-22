@@ -40,7 +40,7 @@ class ProgressCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(label,
                 style: AppTextStyle.bodyText2
-                    .copyWith(color: AppColors.greyColor)),
+                    .copyWith(color: AppColors.greyColor, fontSize: 12)),
           ],
         ),
       ),

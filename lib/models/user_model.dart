@@ -44,4 +44,17 @@ class UserModel {
       'isAdmin': isAdmin,
     };
   }
+
+  // Add this to your UserModel class:
+  factory UserModel.empty() {
+    return UserModel(
+      id: '',
+      name: '',
+      email: '',
+      profilePictureUrl: '',
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+      isAdmin: false,
+    );
+  }
 }

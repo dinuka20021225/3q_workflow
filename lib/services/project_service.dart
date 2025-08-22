@@ -142,4 +142,103 @@ class ProjectService {
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
+
+  /// Add these methods to your ProjectService class
+  Stream<List<ProjectModel>> getProjectsWithUserTasks(String userId) {
+    return _firestore
+        .collection('projects')
+        .snapshots()
+        .asyncMap((snapshot) async {
+      final projects = _mapDocsToProjects(snapshot.docs);
+      final List<Future<bool>> projectChecks = [];
+
+      for (final project in projects) {
+        projectChecks.add(_doesProjectHaveUserTasks(project.id!, userId));
+      }
+
+      final results = await Future.wait(projectChecks);
+      final filteredProjects = <ProjectModel>[];
+
+      for (int i = 0; i < projects.length; i++) {
+        if (results[i]) {
+          filteredProjects.add(projects[i]);
+        }
+      }
+
+      return filteredProjects;
+    });
+  }
+
+  Stream<List<ProjectModel>> getOngoingProjectsWithUserTasks(String userId) {
+    return _firestore
+        .collection('projects')
+        .where('isCompleted', isEqualTo: false)
+        .snapshots()
+        .asyncMap((snapshot) async {
+      final projects = _mapDocsToProjects(snapshot.docs);
+      final List<Future<bool>> projectChecks = [];
+
+      for (final project in projects) {
+        projectChecks.add(_doesProjectHaveUserTasks(project.id!, userId));
+      }
+
+      final results = await Future.wait(projectChecks);
+      final filteredProjects = <ProjectModel>[];
+
+      for (int i = 0; i < projects.length; i++) {
+        if (results[i]) {
+          filteredProjects.add(projects[i]);
+        }
+      }
+
+      return filteredProjects;
+    });
+  }
+
+  Future<bool> _doesProjectHaveUserTasks(
+      String projectId, String userId) async {
+    try {
+      final querySnapshot = await _firestore
+          .collection('projects')
+          .doc(projectId)
+          .collection('tasks')
+          .where('assignedUserId', isEqualTo: userId)
+          .limit(1) // We only need to know if at least one exists
+          .get();
+
+      return querySnapshot.docs.isNotEmpty;
+    } catch (e) {
+      print('Error checking user tasks in project $projectId: $e');
+      return false;
+    }
+  }
+
+  // Get finished projects that have tasks assigned to a specific user
+  Stream<List<ProjectModel>> getFinishedProjectsWithUserTasks(String userId) {
+    return _firestore
+        .collection('projects')
+        .where('isCompleted', isEqualTo: true)
+        .snapshots()
+        .asyncMap((snapshot) async {
+      final projects = _mapDocsToProjects(snapshot.docs);
+      final List<Future<bool>> projectChecks = [];
+
+      for (final project in projects) {
+        projectChecks.add(_doesProjectHaveUserTasks(project.id!, userId));
+      }
+
+      final results = await Future.wait(projectChecks);
+      final filteredProjects = <ProjectModel>[];
+
+      for (int i = 0; i < projects.length; i++) {
+        if (results[i]) {
+          filteredProjects.add(projects[i]);
+        }
+      }
+
+      return filteredProjects;
+    });
+  }
+
+  
 }

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:percent_indicator/percent_indicator.dart';
@@ -231,7 +231,7 @@ class ProjectCard extends StatelessWidget {
           lineWidth: 8,
           percent: completionPercent,
           progressColor: AppColors.primaryColor,
-          backgroundColor: AppColors.greyColor.withOpacity(0.2),
+          backgroundColor: AppColors.greyColor.withValues(alpha: 0.2),
           circularStrokeCap: CircularStrokeCap.round,
           center: Text(
             "${(completionPercent * 100).toInt()}%",
@@ -268,17 +268,17 @@ class ProjectCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: AppColors.primaryColor.withOpacity(0.1),
+        color: AppColors.primaryColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: AppColors.primaryColor.withOpacity(0.3),
+          color: AppColors.primaryColor.withValues(alpha: 0.3),
           width: 1,
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
+          FaIcon(
             FontAwesomeIcons.userPen,
             size: 14,
             color: AppColors.primaryColor,
@@ -306,7 +306,7 @@ class ProjectCard extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
+        FaIcon(
           isCompletionDate
               ? FontAwesomeIcons.calendarCheck
               : FontAwesomeIcons.calendar,
@@ -371,15 +371,15 @@ class ProjectCard extends StatelessWidget {
 
         switch (status) {
           case 'Completed':
-            chipColor = Colors.green.withOpacity(0.2);
+            chipColor = Colors.green.withValues(alpha: 0.2);
             borderColor = Colors.green;
             break;
           case 'Ongoing':
-            chipColor = Colors.orange.withOpacity(0.2);
+            chipColor = Colors.orange.withValues(alpha: 0.2);
             borderColor = Colors.orange;
             break;
           default:
-            chipColor = Colors.grey.withOpacity(0.2);
+            chipColor = Colors.grey.withValues(alpha: 0.2);
             borderColor = Colors.grey;
         }
 

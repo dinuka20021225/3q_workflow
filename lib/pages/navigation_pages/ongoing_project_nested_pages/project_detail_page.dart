@@ -3,7 +3,7 @@ import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/services/task_service.dart';
 import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:intl/intl.dart';
 
@@ -186,7 +186,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             children: [
               const SizedBox(height: 20),
               Icon(Icons.task,
-                  size: 60, color: AppColors.greyColor.withOpacity(0.3)),
+                  size: 60, color: AppColors.greyColor.withValues(alpha: 0.3)),
               const SizedBox(height: 10),
               Text('No tasks yet', style: AppTextStyle.bodyText1),
               const SizedBox(height: 5),

@@ -9,7 +9,7 @@ import 'package:_3q_workflow/pages/navigation_pages/create_project_nested_pages/
 import 'package:_3q_workflow/pages/navigation_pages/ongoing_project_nested_pages/project_detail_page.dart';
 import 'package:_3q_workflow/pages/navigation_pages/signout_page.dart';
 import 'package:_3q_workflow/pages/wrapper.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
 

@@ -7,7 +7,7 @@ import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 import 'package:_3q_workflow/widgets/small_button.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -211,7 +211,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.1),
+                        color: Colors.black.withValues(alpha: 0.1),
                         blurRadius: 5,
                         offset: const Offset(0, 2),
                       ),
@@ -240,7 +240,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                         Container(
                           padding: const EdgeInsets.all(15),
                           decoration: BoxDecoration(
-                            color: AppColors.greyColor.withOpacity(0.1),
+                            color: AppColors.greyColor.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Center(
@@ -260,7 +260,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: AppColors.greyColor.withOpacity(0.1),
+                                color: AppColors.greyColor.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(

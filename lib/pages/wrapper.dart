@@ -1,7 +1,7 @@
 import 'package:_3q_workflow/pages/auth_pages/signin_page.dart';
 import 'package:_3q_workflow/pages/main_page.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class Wrapper extends StatelessWidget {
   const Wrapper({super.key});

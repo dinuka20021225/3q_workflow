@@ -2,7 +2,7 @@ import 'package:_3q_workflow/services/auth_service.dart';
 import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 import 'package:_3q_workflow/widgets/function.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class ForgotPasswordPage extends StatefulWidget {
@@ -24,7 +24,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       title: 'Success',
       content:
           'A password reset link has been sent to $email. Please check your inbox.',
-      icon: FontAwesomeIcons.checkCircle,
+      icon: FontAwesomeIcons.circleCheck,
     );
   }
 
@@ -34,7 +34,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       context: context,
       title: 'Error',
       content: error,
-      icon: FontAwesomeIcons.exclamationTriangle,
+      icon: FontAwesomeIcons.triangleExclamation,
     );
   }
 

@@ -1,5 +1,5 @@
 import 'package:_3q_workflow/constants/app_colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class CustomTextButton extends StatelessWidget {
   final String text;

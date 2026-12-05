@@ -51,5 +51,9 @@ class TaskModel {
     );
   }
 
-  static fromFirestore(QueryDocumentSnapshot<Map<String, dynamic>> doc) {}
+  static TaskModel fromFirestore(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    return TaskModel.fromJson({...doc.data(), 'id': doc.id});
+  }
 }

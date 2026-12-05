@@ -12,7 +12,7 @@ import 'package:_3q_workflow/widgets/custom_text_button.dart';
 import 'package:_3q_workflow/widgets/home_page_drawer.dart';
 import 'package:_3q_workflow/widgets/progress_card.dart';
 import 'package:_3q_workflow/widgets/project_card.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 
@@ -145,7 +145,7 @@ class _HomePageState extends State<HomePage> {
     return Row(
       children: [
         CircleAvatar(
-          backgroundColor: AppColors.primaryColor.withOpacity(0.5),
+          backgroundColor: AppColors.primaryColor.withValues(alpha: 0.5),
           child: const Icon(Icons.person, color: Colors.white),
         ),
         const SizedBox(width: 12),
@@ -167,7 +167,7 @@ class _HomePageState extends State<HomePage> {
     return Row(
       children: [
         CircleAvatar(
-          backgroundColor: AppColors.primaryColor.withOpacity(0.2),
+          backgroundColor: AppColors.primaryColor.withValues(alpha: 0.2),
           backgroundImage: user.profilePictureUrl.isNotEmpty
               ? NetworkImage(user.profilePictureUrl)
               : null,
@@ -213,7 +213,7 @@ class _HomePageState extends State<HomePage> {
               ProgressCard(
                   label: "Completed",
                   value: completedTasks,
-                  icon: FontAwesomeIcons.checkCircle),
+                  icon: FontAwesomeIcons.circleCheck),
               ProgressCard(
                   label: "Users",
                   value: userCount,
@@ -286,8 +286,8 @@ class _HomePageState extends State<HomePage> {
     return Center(
       child: Column(
         children: [
-          Icon(FontAwesomeIcons.clipboardList,
-              size: 60, color: AppColors.greyColor.withOpacity(0.5)),
+          FaIcon(FontAwesomeIcons.clipboardList,
+              size: 60, color: AppColors.greyColor.withValues(alpha: 0.5)),
           const SizedBox(height: 10),
           Text("No ongoing projects 🎉", style: AppTextStyle.headline3),
           const SizedBox(height: 5),

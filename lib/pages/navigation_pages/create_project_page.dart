@@ -3,7 +3,7 @@ import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/pages/navigation_pages/create_note_tab.dart';
 import 'package:_3q_workflow/pages/navigation_pages/create_project_tab.dart';
 import 'package:_3q_workflow/services/auth_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lottie/lottie.dart';
 
 class CreateProjectPage extends StatefulWidget {

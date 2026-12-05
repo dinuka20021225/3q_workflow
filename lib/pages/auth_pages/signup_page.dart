@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -97,7 +97,7 @@ class _SignupPageState extends State<SignupPage> {
                             CircleAvatar(
                               radius: 65,
                               backgroundColor:
-                                  AppColors.greyColor.withOpacity(0.2),
+                                  AppColors.greyColor.withValues(alpha: 0.2),
                               backgroundImage: _profileImage != null
                                   ? FileImage(_profileImage!)
                                   : null,
@@ -105,7 +105,8 @@ class _SignupPageState extends State<SignupPage> {
                                   ? SvgPicture.asset(
                                       "lib/assets/user-regular-full.svg",
                                       width: 45,
-                                      color: AppColors.darkPrimaryColor,
+                                      colorFilter: const ColorFilter.mode(
+                                      AppColors.darkPrimaryColor, BlendMode.srcIn),
                                     )
                                   : null,
                             ),
@@ -208,7 +209,7 @@ class _SignupPageState extends State<SignupPage> {
           ),
           if (_isLoading)
             Container(
-              color: Colors.black.withOpacity(0.5),
+              color: Colors.black.withValues(alpha: 0.5),
               child: const Center(child: CircularProgressIndicator()),
             ),
         ],

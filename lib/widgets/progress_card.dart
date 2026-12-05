@@ -1,11 +1,12 @@
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ProgressCard extends StatelessWidget {
   final String label;
   final int value;
-  final IconData icon;
+  final FaIconData icon;
   const ProgressCard({
     super.key,
     required this.label,
@@ -24,7 +25,7 @@ class ProgressCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 6,
               offset: const Offset(0, 3),
             ),
@@ -32,15 +33,22 @@ class ProgressCard extends StatelessWidget {
         ),
         child: Column(
           children: [
-            Icon(icon, color: AppColors.primaryColor, size: 22),
+            FaIcon(icon, color: AppColors.primaryColor, size: 22),
             const SizedBox(height: 8),
-            Text("$value",
-                style: AppTextStyle.headline2
-                    .copyWith(fontWeight: FontWeight.bold)),
+            Text(
+              "$value",
+              style: AppTextStyle.headline2.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             const SizedBox(height: 4),
-            Text(label,
-                style: AppTextStyle.bodyText2
-                    .copyWith(color: AppColors.greyColor, fontSize: 12)),
+            Text(
+              label,
+              style: AppTextStyle.bodyText2.copyWith(
+                color: AppColors.greyColor,
+                fontSize: 12,
+              ),
+            ),
           ],
         ),
       ),

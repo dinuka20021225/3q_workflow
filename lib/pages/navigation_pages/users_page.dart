@@ -5,7 +5,7 @@ import 'package:_3q_workflow/services/auth_service.dart';
 import 'package:_3q_workflow/widgets/small_button.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -258,7 +258,7 @@ class _UsersPageState extends State<UsersPage> {
                                 boxShadow: [
                                   BoxShadow(
                                     color:
-                                        AppColors.blackColor.withOpacity(0.1),
+                                        AppColors.blackColor.withValues(alpha: 0.1),
                                     blurRadius: 6,
                                     offset: const Offset(0, 2),
                                   ),

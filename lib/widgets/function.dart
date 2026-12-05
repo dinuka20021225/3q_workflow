@@ -1,5 +1,6 @@
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:_3q_workflow/constants/app_colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class UtilsFunctions {
   // Dialog box
@@ -7,21 +8,14 @@ class UtilsFunctions {
     required BuildContext context,
     required String title,
     required String content,
-    required IconData icon,
+    required FaIconData icon,
   }) {
     showDialog(
       barrierDismissible: false,
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          // ignore: unnecessary_null_comparison
-          icon: icon != null
-              ? Icon(
-                  icon,
-                  size: 40.0,
-                  color: AppColors.primaryColor,
-                )
-              : null,
+          icon: FaIcon(icon, size: 40.0, color: AppColors.primaryColor),
           title: title.isNotEmpty ? Text(title) : null,
           content: content.isNotEmpty ? Text(content) : null,
           shape: RoundedRectangleBorder(
@@ -73,9 +67,7 @@ class UtilsFunctions {
                 TextButton(
                   child: Text(
                     'Cancel',
-                    style: TextStyle(
-                      color: AppColors.primaryColor,
-                    ),
+                    style: TextStyle(color: AppColors.primaryColor),
                   ),
                   onPressed: () => Navigator.of(context).pop(false),
                 ),
@@ -86,12 +78,7 @@ class UtilsFunctions {
                       borderRadius: BorderRadius.circular(10.0),
                     ),
                   ),
-                  child: Text(
-                    'Confirm',
-                    style: TextStyle(
-                      color: Colors.white,
-                    ),
-                  ),
+                  child: Text('Confirm', style: TextStyle(color: Colors.white)),
                   onPressed: () {
                     onPressed(); // Call the provided function
                     Navigator.of(context).pop(true); // Close the dialog

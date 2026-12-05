@@ -7,7 +7,7 @@ import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 import 'package:_3q_workflow/widgets/function.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -146,7 +146,7 @@ class _SignoutPageState extends State<SignoutPage> {
                           CircleAvatar(
                             radius: 65,
                             backgroundColor:
-                                AppColors.greyColor.withOpacity(0.2),
+                                AppColors.greyColor.withValues(alpha: 0.2),
                             backgroundImage: _profileImage != null
                                 ? FileImage(_profileImage!)
                                 : (_currentUser!.profilePictureUrl.isNotEmpty
@@ -158,7 +158,8 @@ class _SignoutPageState extends State<SignoutPage> {
                                 ? SvgPicture.asset(
                                     "lib/assets/user-regular-full.svg",
                                     width: 45,
-                                    color: AppColors.darkPrimaryColor,
+                                    colorFilter: const ColorFilter.mode(
+                                      AppColors.darkPrimaryColor, BlendMode.srcIn),
                                   )
                                 : null,
                           ),

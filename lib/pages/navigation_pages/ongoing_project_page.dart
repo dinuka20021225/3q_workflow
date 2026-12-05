@@ -7,7 +7,7 @@ import 'package:_3q_workflow/services/task_service.dart';
 import 'package:_3q_workflow/services/auth_service.dart';
 import 'package:_3q_workflow/widgets/function.dart';
 import 'package:_3q_workflow/widgets/project_card.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 
@@ -204,9 +204,9 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
           Icon(
             _showOnlyMyTasks
                 ? Icons.assignment_ind
-                : FontAwesomeIcons.listCheck,
+                : FontAwesomeIcons.listCheck.data,
             size: 60,
-            color: AppColors.greyColor.withOpacity(0.5),
+            color: AppColors.greyColor.withValues(alpha: 0.5),
           ),
           const SizedBox(height: 16),
           Text(

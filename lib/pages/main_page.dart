@@ -5,7 +5,7 @@ import 'package:_3q_workflow/pages/navigation_pages/finished_project_page.dart';
 import 'package:_3q_workflow/pages/navigation_pages/home_page.dart';
 import 'package:_3q_workflow/pages/navigation_pages/ongoing_project_page.dart';
 import 'package:_3q_workflow/pages/navigation_pages/users_page.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class MainPage extends StatefulWidget {

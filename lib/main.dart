@@ -13,8 +13,21 @@ void main() async {
   runApp(const MyApp());
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  late final _router = RouterClass().router;
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,16 +47,16 @@ class MyApp extends StatelessWidget {
           iconTheme: const IconThemeData(color: Colors.black),
           textTheme: GoogleFonts.poppinsTextTheme(
             ThemeData.light().textTheme.apply(
-                  bodyColor: Colors.black,
-                  displayColor: Colors.black,
-                ),
+              bodyColor: Colors.black,
+              displayColor: Colors.black,
+            ),
           ),
           colorScheme: ColorScheme.fromSwatch().copyWith(
             primary: AppColors.primaryColor,
             secondary: AppColors.calenderColor,
           ),
         ),
-        routerConfig: RouterClass().router,
+        routerConfig: _router,
       ),
     );
   }

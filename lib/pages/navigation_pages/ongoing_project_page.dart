@@ -54,8 +54,10 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
   Future<void> _deleteProject(String projectId) async {
     if (!_isAdmin) {
       if (mounted) {
-        UtilsFunctions()
-            .showSnackBar(context, "Only administrators can delete projects");
+        UtilsFunctions().showSnackBar(
+          context,
+          "Only administrators can delete projects",
+        );
       }
       return;
     }
@@ -65,7 +67,8 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
       builder: (context) => AlertDialog(
         title: const Text('Confirm Deletion'),
         content: const Text(
-            'This will permanently delete the project and all its tasks.'),
+          'This will permanently delete the project and all its tasks.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -124,8 +127,9 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                   _showOnlyMyTasks = !_showOnlyMyTasks;
                 });
               },
-              tooltip:
-                  _showOnlyMyTasks ? 'Show all projects' : 'Show only my tasks',
+              tooltip: _showOnlyMyTasks
+                  ? 'Show all projects'
+                  : 'Show only my tasks',
             ),
         ],
       ),
@@ -138,6 +142,14 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
             builder: (context, projectSnapshot) {
               if (projectSnapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
+              }
+
+              if (projectSnapshot.hasError) {
+                return Center(
+                  child: Text(
+                    'Unable to load projects: ${projectSnapshot.error}',
+                  ),
+                );
               }
 
               if (!projectSnapshot.hasData || projectSnapshot.data!.isEmpty) {
@@ -157,6 +169,10 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                         return const SizedBox();
                       }
 
+                      if (taskSnapshot.hasError)
+                        return Text(
+                          'Unable to load tasks: ${taskSnapshot.error}',
+                        );
                       if (!taskSnapshot.hasData) return const SizedBox();
 
                       final tasks = taskSnapshot.data!;
@@ -175,11 +191,13 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                             isAdmin: _isAdmin,
                             onDelete: () => _deleteProject(project.id!),
                             onTap: () {
-                              GoRouter.of(context)
-                                  .push("/projectDetail", extra: {
-                                'project': project,
-                                'task': tasks.isNotEmpty ? tasks.first : null,
-                              });
+                              GoRouter.of(context).push(
+                                "/projectDetail",
+                                extra: {
+                                  'project': project,
+                                  'task': tasks.isNotEmpty ? tasks.first : null,
+                                },
+                              );
                             },
                           ),
                         );

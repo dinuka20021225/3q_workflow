@@ -6,7 +6,6 @@ import 'package:_3q_workflow/pages/navigation_pages/create_project_nested_pages/
 import 'package:_3q_workflow/pages/navigation_pages/create_project_nested_pages/edit_task_page.dart';
 import 'package:_3q_workflow/services/auth_service.dart';
 import 'package:_3q_workflow/services/project_service.dart';
-import 'package:_3q_workflow/services/task_service.dart';
 import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 import 'package:_3q_workflow/widgets/function.dart';
@@ -27,12 +26,12 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
   final TextEditingController _projectDescriptionController =
       TextEditingController();
   final ProjectService _projectService = ProjectService();
-  final TaskService _taskService = TaskService();
   final AuthService _authService = AuthService();
   List<TaskModel> _tasks = [];
   bool _isLoading = false;
 
   Future<void> _createProject() async {
+    if (_isLoading) return;
     if (_formKey.currentState!.validate()) {
       if (_tasks.isEmpty) {
         UtilsFunctions().showSnackBar(context, "Please add at least one task");
@@ -48,17 +47,16 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
         }
 
         final project = ProjectModel(
-          projectName: _projectNameController.text,
-          projectDescription: _projectDescriptionController.text,
+          projectName: _projectNameController.text.trim(),
+          projectDescription: _projectDescriptionController.text.trim(),
           createdById: userModel.id,
           createdByName: userModel.name,
         );
 
-        final projectId =
-            await _projectService.createProject(project, userModel);
-
-        await Future.wait(
-          _tasks.map((task) => _taskService.createTask(projectId, task)),
+        await _projectService.createProjectWithTasks(
+          project,
+          userModel,
+          List.of(_tasks),
         );
 
         if (mounted) {
@@ -113,7 +111,7 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                 label: "Project Name",
                 hintText: "Facebook Post...",
                 validator: (value) {
-                  if (value == null || value.isEmpty) {
+                  if (value == null || value.trim().isEmpty) {
                     return 'Please enter a project name';
                   }
                   return null;
@@ -128,7 +126,7 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                 hintText: "Describe the project...",
                 maxLines: 3,
                 validator: (value) {
-                  if (value == null || value.isEmpty) {
+                  if (value == null || value.trim().isEmpty) {
                     return 'Please enter a project description';
                   }
                   return null;
@@ -147,9 +145,8 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                       final result = await Navigator.push<TaskModel>(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => const AddTaskPage(
-                            projectId: '',
-                          ),
+                          builder: (context) =>
+                              const AddTaskPage(projectId: ''),
                         ),
                       );
 
@@ -187,10 +184,8 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                             final updatedTask = await Navigator.push<TaskModel>(
                               context,
                               MaterialPageRoute(
-                                builder: (context) => EditTaskPage(
-                                  task: task,
-                                  projectId: '',
-                                ),
+                                builder: (context) =>
+                                    EditTaskPage(task: task, projectId: ''),
                               ),
                             );
 
@@ -217,11 +212,13 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                               children: [
                                 Row(
                                   children: [
-                                    if (task.assignedUserImage != null)
+                                    if (task.assignedUserImage?.isNotEmpty ??
+                                        false)
                                       CircleAvatar(
                                         radius: 15,
                                         backgroundImage: NetworkImage(
-                                            task.assignedUserImage!),
+                                          task.assignedUserImage!,
+                                        ),
                                       )
                                     else
                                       const CircleAvatar(
@@ -246,8 +243,10 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: IconButton(
-                                    icon: const Icon(Icons.delete,
-                                        color: Colors.red),
+                                    icon: const Icon(
+                                      Icons.delete,
+                                      color: Colors.red,
+                                    ),
                                     onPressed: () {
                                       setState(() => _tasks.removeAt(index));
                                     },

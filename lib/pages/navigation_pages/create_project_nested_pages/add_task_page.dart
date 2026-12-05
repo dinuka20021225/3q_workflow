@@ -15,11 +15,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class AddTaskPage extends StatefulWidget {
   final TaskModel? task;
-  const AddTaskPage({
-    super.key,
-    this.task,
-    required String projectId,
-  });
+  const AddTaskPage({super.key, this.task, required String projectId});
 
   @override
   State<AddTaskPage> createState() => _AddTaskPageState();
@@ -52,7 +48,10 @@ class _AddTaskPageState extends State<AddTaskPage> {
       borderRadius: BorderRadius.circular(15),
     );
 
-    if (results != null && results.length == 2) {
+    if (mounted &&
+        results != null &&
+        results.length == 2 &&
+        results.every((date) => date != null)) {
       setState(() {
         _selectedDates = results;
         _timeController.text =
@@ -68,7 +67,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
       builder: (context) => const UserSelectionDialog(),
     );
 
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
         _assignedUser = result;
       });
@@ -76,9 +75,9 @@ class _AddTaskPageState extends State<AddTaskPage> {
   }
 
   void _addTask() {
-    if (_taskController.text.isNotEmpty) {
+    if (_taskController.text.trim().isNotEmpty) {
       setState(() {
-        _taskTitles.add(_taskController.text);
+        _taskTitles.add(_taskController.text.trim());
         _taskController.clear();
       });
     }
@@ -91,7 +90,12 @@ class _AddTaskPageState extends State<AddTaskPage> {
   }
 
   TaskModel? _createTaskModel() {
-    if (_taskTitles.isEmpty || _selectedDates.length != 2) return null;
+    if (_taskController.text.trim().isNotEmpty) _addTask();
+    if (_taskTitles.isEmpty ||
+        _selectedDates.length != 2 ||
+        _selectedDates.any((date) => date == null))
+      return null;
+    if (_selectedDates[1]!.isBefore(_selectedDates[0]!)) return null;
 
     return TaskModel(
       title: _taskTitles.join(", "),
@@ -109,7 +113,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
       backgroundColor: AppColors.whiteColor,
       appBar: AppBar(
         backgroundColor: AppColors.whiteColor,
-        foregroundColor: AppColors.whiteColor,
+        foregroundColor: AppColors.blackColor,
         surfaceTintColor: AppColors.whiteColor,
         title: Text("Add Task", style: AppTextStyle.headline2),
       ),
@@ -215,13 +219,17 @@ class _AddTaskPageState extends State<AddTaskPage> {
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: AppColors.greyColor.withValues(alpha: 0.1),
+                                color: AppColors.greyColor.withValues(
+                                  alpha: 0.1,
+                                ),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
                                 children: [
-                                  Text("${index + 1}. ",
-                                      style: AppTextStyle.headline3),
+                                  Text(
+                                    "${index + 1}. ",
+                                    style: AppTextStyle.headline3,
+                                  ),
                                   Expanded(
                                     child: Text(
                                       _taskTitles[index],
@@ -265,7 +273,8 @@ class _AddTaskPageState extends State<AddTaskPage> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text(
-                                'Please add at least one task and select dates'),
+                              'Please add at least one task and select dates',
+                            ),
                           ),
                         );
                       }
@@ -319,27 +328,29 @@ class _UserSelectionDialogState extends State<UserSelectionDialog> {
     try {
       final currentUser = await _authService.getCurrentUserModel();
       if (currentUser != null) {
-        final snapshot =
-            await FirebaseFirestore.instance.collection('users').get();
+        final snapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .get();
         final allUsers = snapshot.docs
-            .map((doc) => UserModel.fromJson(doc.data()))
+            .map((doc) => UserModel.fromJson({...doc.data(), 'id': doc.id}))
             .where((user) => user.id != currentUser.id)
             .toList();
 
+        if (!mounted) return;
         setState(() {
           _users = allUsers;
           _isLoading = false;
           _filteredUsers = allUsers;
         });
+      } else if (mounted) {
+        setState(() => _isLoading = false);
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
-      UtilsFunctions().showSnackBar(
-        context,
-        'Error loading users: $e',
-      );
+      UtilsFunctions().showSnackBar(context, 'Error loading users: $e');
     }
   }
 
@@ -360,12 +371,11 @@ class _UserSelectionDialogState extends State<UserSelectionDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppColors.whiteColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       title: const Text("Assign to User"),
       content: SizedBox(
         width: double.maxFinite,
+        height: MediaQuery.sizeOf(context).height * 0.5,
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : Column(
@@ -380,7 +390,9 @@ class _UserSelectionDialogState extends State<UserSelectionDialog> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       contentPadding: const EdgeInsets.symmetric(
-                          vertical: 10, horizontal: 15),
+                        vertical: 10,
+                        horizontal: 15,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -396,7 +408,8 @@ class _UserSelectionDialogState extends State<UserSelectionDialog> {
                                 leading: user.profilePictureUrl.isNotEmpty
                                     ? CircleAvatar(
                                         backgroundImage: NetworkImage(
-                                            user.profilePictureUrl),
+                                          user.profilePictureUrl,
+                                        ),
                                       )
                                     : const CircleAvatar(
                                         child: Icon(Icons.person),
@@ -419,13 +432,8 @@ class _UserSelectionDialogState extends State<UserSelectionDialog> {
             backgroundColor: WidgetStateProperty.all(AppColors.primaryColor),
           ),
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(
-            "Cancel",
-            style: TextStyle(
-              color: AppColors.whiteColor,
-            ),
-          ),
-        )
+          child: Text("Cancel", style: TextStyle(color: AppColors.whiteColor)),
+        ),
       ],
     );
   }

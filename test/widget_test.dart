@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('App entry widget can be constructed', () {
-    expect(const MyApp(), isA<StatelessWidget>());
+    expect(const MyApp(), isA<StatefulWidget>());
   });
 
   testWidgets('Required field validates and accepts user input', (

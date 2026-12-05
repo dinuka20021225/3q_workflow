@@ -1,3 +1,5 @@
+import '../../models/input_validation.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:_3q_workflow/constants/app_colors.dart';
@@ -8,7 +10,8 @@ import 'package:_3q_workflow/widgets/custom_text_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 
 class SigninPage extends StatefulWidget {
-  const SigninPage({super.key});
+  final AuthService? authService;
+  const SigninPage({super.key, this.authService});
 
   @override
   State<SigninPage> createState() => _SigninPageState();
@@ -22,24 +25,33 @@ class _SigninPageState extends State<SigninPage> {
   bool _isLoading = false;
 
   Future<void> _signIn() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
 
     try {
-      await AuthService().signInWithEmailAndPassword(
+      await (widget.authService ?? AuthService()).signInWithEmailAndPassword(
         email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
+        password: _passwordController.text,
       );
 
       // Navigate to home and force rebuild to fetch fresh user data
+      if (!mounted) return;
       GoRouter.of(context).go('/main');
     } catch (error) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text("$error"), backgroundColor: Colors.red),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
   }
 
   @override
@@ -59,23 +71,17 @@ class _SigninPageState extends State<SigninPage> {
                       Image.asset("lib/assets/Workflow (1).png", width: 70),
                       const SizedBox(height: 10),
                       Text("Welcome Back!", style: AppTextStyle.headline1),
-                      Text("Sign in to continue managing your tasks",
-                          style: AppTextStyle.bodyText1),
+                      Text(
+                        "Sign in to continue managing your tasks",
+                        style: AppTextStyle.bodyText1,
+                      ),
                       const SizedBox(height: 30),
                       CustomTextFormField(
                         label: "Email",
                         hintText: "ex: 3qinfo01@gmail.com",
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return "Please enter your email";
-                          } else if (!RegExp(r'^[^@]+@[^@]+\.[^@]+')
-                              .hasMatch(value)) {
-                            return "Please enter a valid email address";
-                          }
-                          return null;
-                        },
+                        validator: validateEmail,
                         obscureText: false,
                       ),
                       const SizedBox(height: 10),
@@ -106,10 +112,7 @@ class _SigninPageState extends State<SigninPage> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      CustomButton(
-                        text: "Sign In",
-                        onPressed: _signIn,
-                      ),
+                      CustomButton(text: "Sign In", onPressed: _signIn),
                       const SizedBox(height: 40),
                       Row(
                         children: const [
@@ -122,8 +125,10 @@ class _SigninPageState extends State<SigninPage> {
                         ],
                       ),
                       const SizedBox(height: 30),
-                      Text("Don't have an account?",
-                          style: AppTextStyle.bodyText1),
+                      Text(
+                        "Don't have an account?",
+                        style: AppTextStyle.bodyText1,
+                      ),
                       CustomTextButton(
                         text: 'Create Account',
                         onPressed: () => GoRouter.of(context).go("/signup"),

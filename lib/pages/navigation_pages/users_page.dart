@@ -48,8 +48,9 @@ class _UsersPageState extends State<UsersPage> {
   Future<List<UserModel>> _fetchUsers() async {
     try {
       final snapshot = await _firestore.collection('users').get();
-      final allUsers =
-          snapshot.docs.map((doc) => UserModel.fromJson(doc.data())).toList();
+      final allUsers = snapshot.docs
+          .map((doc) => UserModel.fromJson({...doc.data(), 'id': doc.id}))
+          .toList();
 
       // Sort: current user first, then admins, then others
       allUsers.sort((a, b) {
@@ -60,6 +61,7 @@ class _UsersPageState extends State<UsersPage> {
         return a.name.compareTo(b.name);
       });
 
+      if (!mounted) return allUsers;
       // Set both full and filtered lists
       setState(() {
         _allUsers = allUsers;
@@ -69,7 +71,7 @@ class _UsersPageState extends State<UsersPage> {
       return allUsers;
     } catch (e) {
       print("Error fetching users: $e");
-      return [];
+      rethrow;
     }
   }
 
@@ -126,7 +128,8 @@ class _UsersPageState extends State<UsersPage> {
         builder: (context) => AlertDialog(
           title: const Text('Confirm Deletion'),
           content: Text(
-              'Are you sure you want to delete ${user.name}? This will remove all their data including profile photo.'),
+            'Are you sure you want to delete ${user.name}? This will remove all their data including their profile photo. This removes their app profile; it does not delete their sign-in account.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -169,7 +172,7 @@ class _UsersPageState extends State<UsersPage> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('${user.name} and all their data has been deleted'),
+            content: Text('${user.name} app profile has been removed'),
             backgroundColor: Colors.green,
           ),
         );
@@ -187,6 +190,12 @@ class _UsersPageState extends State<UsersPage> {
   }
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
@@ -201,9 +210,7 @@ class _UsersPageState extends State<UsersPage> {
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
-                child: CircularProgressIndicator(
-                  color: AppColors.primaryColor,
-                ),
+                child: CircularProgressIndicator(color: AppColors.primaryColor),
               );
             }
 
@@ -257,8 +264,9 @@ class _UsersPageState extends State<UsersPage> {
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color:
-                                        AppColors.blackColor.withValues(alpha: 0.1),
+                                    color: AppColors.blackColor.withValues(
+                                      alpha: 0.1,
+                                    ),
                                     blurRadius: 6,
                                     offset: const Offset(0, 2),
                                   ),
@@ -274,12 +282,15 @@ class _UsersPageState extends State<UsersPage> {
                                           radius: 40,
                                           backgroundImage:
                                               user.profilePictureUrl.isNotEmpty
-                                                  ? NetworkImage(
-                                                      user.profilePictureUrl)
-                                                  : null,
+                                              ? NetworkImage(
+                                                  user.profilePictureUrl,
+                                                )
+                                              : null,
                                           child: user.profilePictureUrl.isEmpty
-                                              ? const Icon(Icons.person,
-                                                  size: 40)
+                                              ? const Icon(
+                                                  Icons.person,
+                                                  size: 40,
+                                                )
                                               : null,
                                         ),
                                         if (user.isAdmin)
@@ -302,10 +313,14 @@ class _UsersPageState extends State<UsersPage> {
                                       ],
                                     ),
                                     const SizedBox(height: 10),
-                                    Text(displayName,
-                                        style: AppTextStyle.headline3),
-                                    Text(user.email,
-                                        style: AppTextStyle.bodyText1),
+                                    Text(
+                                      displayName,
+                                      style: AppTextStyle.headline3,
+                                    ),
+                                    Text(
+                                      user.email,
+                                      style: AppTextStyle.bodyText1,
+                                    ),
                                     if (_isAdmin &&
                                         !isCurrentUser &&
                                         (user.email != 'jiquilts@sltnet.lk') &&

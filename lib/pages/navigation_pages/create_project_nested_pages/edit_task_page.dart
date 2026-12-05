@@ -73,7 +73,10 @@ class _EditTaskPageState extends State<EditTaskPage> {
       borderRadius: BorderRadius.circular(15),
     );
 
-    if (results != null && results.length == 2) {
+    if (mounted &&
+        results != null &&
+        results.length == 2 &&
+        results.every((date) => date != null)) {
       setState(() {
         _selectedDates = results;
         _timeController.text =
@@ -88,7 +91,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
       builder: (context) => const UserSelectionDialog(),
     );
 
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
         _assignedUser = result;
       });
@@ -96,7 +99,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
   }
 
   void _addTask() {
-    if (_taskController.text.isNotEmpty) {
+    if (_taskController.text.trim().isNotEmpty) {
       setState(() {
         _taskTitles.add(_taskController.text.trim());
         _taskController.clear();
@@ -111,10 +114,17 @@ class _EditTaskPageState extends State<EditTaskPage> {
   }
 
   TaskModel? _createTaskModel() {
-    if (_taskTitles.isEmpty || _selectedDates.length != 2) return null;
+    if (_taskController.text.trim().isNotEmpty) _addTask();
+    if (_taskTitles.isEmpty ||
+        _selectedDates.length != 2 ||
+        _selectedDates.any((date) => date == null))
+      return null;
+    if (_selectedDates[1]!.isBefore(_selectedDates[0]!)) return null;
 
     return TaskModel(
       id: widget.task?.id,
+      status: widget.task?.status ?? 'Not Started',
+      actualEndDate: widget.task?.actualEndDate,
       title: _taskTitles.join(", "),
       startDate: _selectedDates[0]!,
       endDate: _selectedDates[1]!,
@@ -151,7 +161,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
       backgroundColor: AppColors.whiteColor,
       appBar: AppBar(
         backgroundColor: AppColors.whiteColor,
-        foregroundColor: AppColors.whiteColor,
+        foregroundColor: AppColors.blackColor,
         surfaceTintColor: AppColors.whiteColor,
         title: Text("Edit Task", style: AppTextStyle.headline2),
       ),
@@ -260,13 +270,17 @@ class _EditTaskPageState extends State<EditTaskPage> {
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: AppColors.greyColor.withValues(alpha: 0.1),
+                                color: AppColors.greyColor.withValues(
+                                  alpha: 0.1,
+                                ),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
                                 children: [
-                                  Text("${index + 1}. ",
-                                      style: AppTextStyle.headline3),
+                                  Text(
+                                    "${index + 1}. ",
+                                    style: AppTextStyle.headline3,
+                                  ),
                                   Expanded(
                                     child: Text(
                                       _taskTitles[index],
@@ -298,10 +312,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                   ),
                 ),
                 const SizedBox(height: 30),
-                CustomButton(
-                  text: "Save Changes",
-                  onPressed: _onSave,
-                ),
+                CustomButton(text: "Save Changes", onPressed: _onSave),
               ],
             ),
           ),

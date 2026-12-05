@@ -1,229 +1,236 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:_3q_workflow/constants/app_colors.dart';
-import 'package:_3q_workflow/models/note_model.dart';
-import 'package:_3q_workflow/services/note_service.dart';
-import 'package:_3q_workflow/services/auth_service.dart';
-import 'package:_3q_workflow/widgets/custom_button.dart';
-import 'package:_3q_workflow/widgets/custom_text_field.dart';
-import 'package:_3q_workflow/widgets/function.dart';
+
+import '../../constants/app_colors.dart';
+import '../../models/note_model.dart';
+import '../../models/user_model.dart';
+import '../../services/note_service.dart';
+import '../../services/auth_service.dart';
+import '../../widgets/custom_text_field.dart';
 
 class CreateNoteTab extends StatefulWidget {
   const CreateNoteTab({super.key});
-
   @override
   State<CreateNoteTab> createState() => _CreateNoteTabState();
 }
 
 class _CreateNoteTabState extends State<CreateNoteTab> {
-  final NoteService _noteService = NoteService();
-  final AuthService _authService = AuthService();
+  final _noteService = NoteService();
+  late Future<UserModel?> _userFuture = AuthService().getCurrentUserModel();
+  Stream<List<NoteModel>>? _notesStream;
+
+  void _message(String message) {
+    if (mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+  }
 
   Future<void> _openCreateNoteDialog() async {
-    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
-    final TextEditingController titleController = TextEditingController();
-    final TextEditingController contentController = TextEditingController();
-    bool isLoading = false;
+    try {
+      final user = await _userFuture;
+      if (!mounted) return;
+      if (user == null) {
+        _message('Please sign in again.');
+        return;
+      }
+      final saved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _NoteDialog(user: user, service: _noteService),
+      );
+      if (saved == true) _message('Note created successfully!');
+    } catch (error) {
+      _message('Unable to create note: $error');
+    }
+  }
 
-    await showDialog(
+  Future<void> _deleteNote(NoteModel note) async {
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            Future<void> _createNote() async {
-              if (formKey.currentState!.validate()) {
-                setStateDialog(() => isLoading = true);
-                try {
-                  final userModel = await _authService.getCurrentUserModel();
-                  if (userModel == null) throw Exception("User not found");
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm Delete'),
+        content: Text("Delete the note '${note.title}'?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _noteService.deleteNote(note.id);
+      _message('Note deleted successfully!');
+    } catch (error) {
+      _message('Unable to delete note: $error');
+    }
+  }
 
-                  final note = NoteModel(
-                    title: titleController.text.toUpperCase(),
-                    content: contentController.text,
-                    createdById: userModel.id,
-                    createdByName: userModel.name,
-                    createdAt: DateTime.now(),
-                  );
-
-                  await _noteService.createNote(note);
-
-                  if (mounted) {
-                    Navigator.pop(context); // close dialog
-                    UtilsFunctions()
-                        .showSnackBar(context, "Note created successfully!");
-                  }
-                } catch (e) {
-                  UtilsFunctions()
-                      .showSnackBar(context, "Failed to create note: $e");
-                } finally {
-                  setStateDialog(() => isLoading = false);
-                }
-              }
-            }
-
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
-              title: const Text("Add New Note"),
-              content: SingleChildScrollView(
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CustomTextFormField(
-                        controller: titleController,
-                        label: "Note Title",
-                        hintText: "Meeting notes...",
-                        validator: (value) =>
-                            value!.isEmpty ? 'Please enter a title' : null,
-                        obscureText: false,
-                        keyboardType: TextInputType.text,
-                      ),
-                      const SizedBox(height: 15),
-                      CustomTextFormField(
-                        controller: contentController,
-                        label: "Content",
-                        hintText: "Write your note...",
-                        maxLines: 3,
-                        validator: (value) =>
-                            value!.isEmpty ? 'Please enter content' : null,
-                        obscureText: false,
-                        keyboardType: TextInputType.text,
-                      ),
-                    ],
-                  ),
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: FutureBuilder<UserModel?>(
+      future: _userFuture,
+      builder: (context, userSnapshot) {
+        if (userSnapshot.connectionState == ConnectionState.waiting)
+          return const Center(child: CircularProgressIndicator());
+        if (userSnapshot.hasError || userSnapshot.data == null) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Unable to load your notes: ${userSnapshot.error ?? 'Please sign in again.'}',
                 ),
-              ),
-              actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text("Cancel"),
+                  onPressed: () => setState(() {
+                    _userFuture = AuthService().getCurrentUserModel();
+                    _notesStream = null;
+                  }),
+                  child: const Text('Retry'),
                 ),
-                isLoading
-                    ? const CircularProgressIndicator(
-                        color: AppColors.primaryColor)
-                    : CustomButton(
-                        text: "Create Note",
-                        onPressed: _createNote,
-                      ),
               ],
+            ),
+          );
+        }
+        _notesStream ??= _noteService.getNotesByUser(userSnapshot.data!.id);
+        return StreamBuilder<List<NoteModel>>(
+          stream: _notesStream,
+          builder: (context, snapshot) {
+            if (snapshot.hasError)
+              return Center(
+                child: Text('Unable to load notes: ${snapshot.error}'),
+              );
+            if (!snapshot.hasData)
+              return const Center(child: CircularProgressIndicator());
+            final notes = snapshot.data!;
+            if (notes.isEmpty)
+              return const Center(child: Text('No notes found'));
+            return ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: notes.length,
+              itemBuilder: (context, index) {
+                final note = notes[index];
+                return Card(
+                  child: ListTile(
+                    title: Text(note.title),
+                    subtitle: Text(note.content),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => _deleteNote(note),
+                    ),
+                  ),
+                );
+              },
             );
           },
         );
       },
-    );
+    ),
+    floatingActionButton: FloatingActionButton(
+      backgroundColor: AppColors.primaryColor,
+      onPressed: _openCreateNoteDialog,
+      child: const Icon(Icons.add, color: Colors.white),
+    ),
+  );
+}
+
+class _NoteDialog extends StatefulWidget {
+  final UserModel user;
+  final NoteService service;
+  const _NoteDialog({required this.user, required this.service});
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _title = TextEditingController();
+  final _content = TextEditingController();
+  bool _saving = false;
+  String? _error;
+  @override
+  void dispose() {
+    _title.dispose();
+    _content.dispose();
+    super.dispose();
   }
 
-  // Note delete function
-  Future<void> _deleteNote(String noteId) async {
+  Future<void> _save() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
-      await _noteService.deleteNote(noteId);
-      if (mounted) {
-        UtilsFunctions().showSnackBar(context, "Note deleted successfully!");
-      }
+      await widget.service.createNote(
+        NoteModel(
+          title: _title.text.trim().toUpperCase(),
+          content: _content.text.trim(),
+          createdById: widget.user.id,
+          createdByName: widget.user.name,
+          createdAt: DateTime.now(),
+        ),
+      );
+      if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      print("Note delete error: $error");
-      if (mounted) {
-        UtilsFunctions().showSnackBar(context, "Failed to delete note: $error");
-      }
+      if (mounted) setState(() => _error = 'Unable to save note: $error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  // Confirmation dialog for deleting a note
-  Future<void> _showDeleteConfirmationDialog(
-      String noteId, String noteTitle) async {
-    return showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text("Confirm Delete"),
-          content:
-              Text("Are you sure you want to delete the note '$noteTitle'?"),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text("Cancel"),
-            ),
-            TextButton(
-              onPressed: () {
-                _deleteNote(noteId);
-                Navigator.of(context).pop();
-              },
-              child: const Text("Delete", style: TextStyle(color: Colors.red)),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: FutureBuilder(
-        future: _authService.getCurrentUserModel(),
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final user = snapshot.data!;
-          return StreamBuilder<List<NoteModel>>(
-            stream: _noteService.getNotesByUser(user.id),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child:
-                      CircularProgressIndicator(color: AppColors.primaryColor),
-                );
-              }
-
-              if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                return const Center(child: Text("No notes found"));
-              }
-
-              final notes = snapshot.data!;
-              return ListView.builder(
-                padding: const EdgeInsets.all(12),
-                itemCount: notes.length,
-                itemBuilder: (context, index) {
-                  final note = notes[index];
-                  return Card(
-                    elevation: 2,
-                    margin: const EdgeInsets.symmetric(vertical: 6),
-                    child: ListTile(
-                      title: Text(note.title,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16)),
-                      subtitle: Text(note.content),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            "${note.createdAt.day}/${note.createdAt.month}/${note.createdAt.year}",
-                            style: const TextStyle(
-                                fontSize: 12, color: Colors.grey),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete, color: Colors.red),
-                            onPressed: () => _showDeleteConfirmationDialog(
-                                note.id, note.title),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          );
-        },
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: const Text('Add New Note'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CustomTextFormField(
+                controller: _title,
+                label: 'Note Title',
+                hintText: 'Meeting notes...',
+                obscureText: false,
+                keyboardType: TextInputType.text,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Please enter a title'
+                    : null,
+              ),
+              CustomTextFormField(
+                controller: _content,
+                label: 'Content',
+                hintText: 'Write your note...',
+                maxLines: 3,
+                obscureText: false,
+                keyboardType: TextInputType.multiline,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Please enter content'
+                    : null,
+              ),
+              if (_error != null)
+                Text(_error!, style: const TextStyle(color: Colors.red)),
+            ],
+          ),
+        ),
       ),
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: AppColors.primaryColor,
-        onPressed: _openCreateNoteDialog,
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
-    );
-  }
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        if (_saving)
+          const CircularProgressIndicator()
+        else
+          TextButton(onPressed: _save, child: const Text('Create Note')),
+      ],
+    ),
+  );
 }

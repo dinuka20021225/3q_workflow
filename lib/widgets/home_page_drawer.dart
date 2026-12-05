@@ -37,9 +37,7 @@ class CustomDrawer extends StatelessWidget {
                   ? const Icon(Icons.person, color: Colors.white)
                   : null,
             ),
-            decoration: BoxDecoration(
-              color: AppColors.primaryColor,
-            ),
+            decoration: BoxDecoration(color: AppColors.primaryColor),
           ),
           // ListTile(
           //   leading: const Icon(Icons.person),
@@ -84,20 +82,16 @@ Widget buildDrawerWithProvider(
   return Consumer<HomeDataProvider>(
     builder: (context, provider, _) {
       if (provider.loading) {
-        return const Drawer(
-          child: Center(child: CircularProgressIndicator()),
-        );
+        return const Drawer(child: Center(child: CircularProgressIndicator()));
       }
 
       if (provider.error != null) {
-        return Drawer(
-          child: Center(
-            child: Text('Error: ${provider.error}'),
-          ),
-        );
+        return Drawer(child: Center(child: Text('Error: ${provider.error}')));
       }
 
-      final user = provider.user!;
+      final user = provider.user;
+      if (user == null)
+        return const Drawer(child: Center(child: Text('Please sign in.')));
       return CustomDrawer(
         user: user,
         onSignOut: onSignOut,

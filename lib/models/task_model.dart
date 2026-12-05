@@ -1,3 +1,5 @@
+import 'date_value.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class TaskModel {
@@ -16,12 +18,23 @@ class TaskModel {
     required this.title,
     required this.startDate,
     required this.endDate,
-    this.status = 'pending',
+    this.status = 'Not Started',
     this.assignedUserId,
     this.assignedUserName,
     this.assignedUserImage,
     this.actualEndDate,
   });
+
+  static String normalizeStatus(String? value) {
+    switch (value?.trim().toLowerCase()) {
+      case 'completed':
+        return 'Completed';
+      case 'ongoing':
+        return 'Ongoing';
+      default:
+        return 'Not Started';
+    }
+  }
 
   Map<String, dynamic> toJson() {
     return {
@@ -29,7 +42,7 @@ class TaskModel {
       'title': title,
       'startDate': startDate,
       'endDate': endDate,
-      'status': status,
+      'status': normalizeStatus(status),
       'assignedUserId': assignedUserId,
       'assignedUserName': assignedUserName,
       'assignedUserImage': assignedUserImage,
@@ -41,13 +54,13 @@ class TaskModel {
     return TaskModel(
       id: json['id'],
       title: json['title'] ?? '',
-      startDate: (json['startDate'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      endDate: (json['endDate'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      status: json['status'] ?? 'pending',
+      startDate: dateValue(json['startDate']) ?? DateTime.now(),
+      endDate: dateValue(json['endDate']) ?? DateTime.now(),
+      status: normalizeStatus(json['status'] as String?),
       assignedUserId: json['assignedUserId'],
       assignedUserName: json['assignedUserName'],
       assignedUserImage: json['assignedUserImage'],
-      actualEndDate: (json['actualEndDate'] as Timestamp?)?.toDate(),
+      actualEndDate: dateValue(json['actualEndDate']),
     );
   }
 

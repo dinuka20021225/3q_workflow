@@ -1,6 +1,7 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'date_value.dart';
 
 class ProjectModel {
+  static const _unchangedDate = Object();
   final String? id;
   final String projectName;
   final String projectDescription;
@@ -21,8 +22,8 @@ class ProjectModel {
     this.completedDate, // Add this
     required this.createdById,
     required this.createdByName,
-  })  : createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now();
+  }) : createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now();
 
   // Add copyWith method
   ProjectModel copyWith({
@@ -32,7 +33,7 @@ class ProjectModel {
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? isCompleted,
-    DateTime? completedDate,
+    Object? completedDate = _unchangedDate,
     String? createdById,
     String? createdByName,
   }) {
@@ -43,7 +44,9 @@ class ProjectModel {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       isCompleted: isCompleted ?? this.isCompleted,
-      completedDate: completedDate ?? this.completedDate,
+      completedDate: identical(completedDate, _unchangedDate)
+          ? this.completedDate
+          : completedDate as DateTime?,
       createdById: createdById ?? this.createdById,
       createdByName: createdByName ?? this.createdByName,
     );
@@ -67,11 +70,10 @@ class ProjectModel {
       id: id ?? json['id'],
       projectName: json['projectName'] as String? ?? '',
       projectDescription: json['projectDescription'] as String? ?? '',
-      createdAt: (json['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      updatedAt: (json['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      createdAt: dateValue(json['createdAt']) ?? DateTime.now(),
+      updatedAt: dateValue(json['updatedAt']) ?? DateTime.now(),
       isCompleted: json['isCompleted'] as bool? ?? false,
-      completedDate:
-          (json['completedDate'] as Timestamp?)?.toDate(), // Add this
+      completedDate: dateValue(json['completedDate']), // Add this
       createdById: json['createdById'] as String? ?? '',
       createdByName: json['createdByName'] as String? ?? '',
     );

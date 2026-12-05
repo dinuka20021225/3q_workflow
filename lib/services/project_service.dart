@@ -2,14 +2,20 @@ import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/models/user_model.dart';
 import 'package:_3q_workflow/widgets/helper_function.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../models/project_model.dart';
 
 class ProjectService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore _firestore;
+
+  ProjectService({FirebaseFirestore? firestore})
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   // In your ProjectService or wherever you create projects
   Future<String> createProject(
-      ProjectModel project, UserModel currentUser) async {
+    ProjectModel project,
+    UserModel currentUser,
+  ) async {
     try {
       final projectWithCreator = ProjectModel(
         projectName: project.projectName,
@@ -25,6 +31,39 @@ class ProjectService {
     } catch (e) {
       throw Exception('Failed to create project: $e');
     }
+  }
+
+  /// Commit the project and its initial tasks together, so retries cannot leave
+  /// an empty project behind after a partial upload failure.
+  Future<String> createProjectWithTasks(
+    ProjectModel project,
+    UserModel user,
+    List<TaskModel> tasks,
+  ) async {
+    if (tasks.isEmpty) throw ArgumentError('Add at least one task.');
+    if (tasks.length > 499)
+      throw ArgumentError('A project can start with at most 499 tasks.');
+    final ref = _firestore.collection('projects').doc();
+    final batch = _firestore.batch();
+    final completed = tasks.every((task) => task.status == 'Completed');
+    batch.set(
+      ref,
+      project
+          .copyWith(
+            createdById: user.id,
+            createdByName: user.name,
+            isCompleted: completed,
+            completedDate: completed
+                ? calculateProjectCompletionDate(tasks)
+                : null,
+          )
+          .toJson(),
+    );
+    for (final task in tasks) {
+      batch.set(ref.collection('tasks').doc(), task.toJson());
+    }
+    await batch.commit();
+    return ref.id;
   }
 
   // Update existing project
@@ -69,6 +108,7 @@ class ProjectService {
   Future<ProjectModel> getProjectById(String projectId) async {
     try {
       final doc = await _firestore.collection('projects').doc(projectId).get();
+      if (!doc.exists) throw StateError('This project no longer exists.');
       return ProjectModel.fromJson({...doc.data()!, 'id': doc.id});
     } catch (e) {
       throw Exception('Failed to get project: $e');
@@ -87,20 +127,19 @@ class ProjectService {
 
   // Delete a project and its tasks (subcollection)
   Future<void> deleteProjectWithTasks(String projectId) async {
-    final WriteBatch batch = _firestore.batch();
-    try {
-      final projectRef = _firestore.collection('projects').doc(projectId);
-      final tasksSnapshot = await projectRef.collection('tasks').get();
-
-      for (final doc in tasksSnapshot.docs) {
-        batch.delete(doc.reference);
+    final projectRef = _firestore.collection('projects').doc(projectId);
+    // Firestore batches are limited to 500 writes. Keep the parent until every
+    // task has been removed, allowing a failed deletion to be retried.
+    while (true) {
+      final tasks = await projectRef.collection('tasks').limit(400).get();
+      if (tasks.docs.isEmpty) break;
+      final batch = _firestore.batch();
+      for (final task in tasks.docs) {
+        batch.delete(task.reference);
       }
-
-      batch.delete(projectRef);
       await batch.commit();
-    } catch (e) {
-      throw Exception('Failed to delete project and tasks: $e');
     }
+    await projectRef.delete();
   }
 
   // Mark project as completed
@@ -118,8 +157,10 @@ class ProjectService {
   // Helper: Map snapshot to list of ProjectModel
   List<ProjectModel> _mapDocsToProjects(List<QueryDocumentSnapshot> docs) {
     return docs.map((doc) {
-      return ProjectModel.fromJson(
-          {...doc.data() as Map<String, dynamic>, 'id': doc.id});
+      return ProjectModel.fromJson({
+        ...doc.data() as Map<String, dynamic>,
+        'id': doc.id,
+      });
     }).toList();
   }
 
@@ -128,15 +169,16 @@ class ProjectService {
   }
 
   Future<void> updateProjectCompletion(
-      String projectId, List<TaskModel> tasks) async {
-    final allCompleted = tasks.every((task) => task.status == 'Completed');
-    final completionDate =
-        allCompleted ? calculateProjectCompletionDate(tasks) : null;
+    String projectId,
+    List<TaskModel> tasks,
+  ) async {
+    final allCompleted =
+        tasks.isNotEmpty && tasks.every((task) => task.status == 'Completed');
+    final completionDate = allCompleted
+        ? calculateProjectCompletionDate(tasks)
+        : null;
 
-    await FirebaseFirestore.instance
-        .collection('projects')
-        .doc(projectId)
-        .update({
+    await _firestore.collection('projects').doc(projectId).update({
       'isCompleted': allCompleted,
       'completedDate': completionDate,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -145,10 +187,9 @@ class ProjectService {
 
   /// Add these methods to your ProjectService class
   Stream<List<ProjectModel>> getProjectsWithUserTasks(String userId) {
-    return _firestore
-        .collection('projects')
-        .snapshots()
-        .asyncMap((snapshot) async {
+    return _firestore.collection('projects').snapshots().asyncMap((
+      snapshot,
+    ) async {
       final projects = _mapDocsToProjects(snapshot.docs);
       final List<Future<bool>> projectChecks = [];
 
@@ -175,28 +216,30 @@ class ProjectService {
         .where('isCompleted', isEqualTo: false)
         .snapshots()
         .asyncMap((snapshot) async {
-      final projects = _mapDocsToProjects(snapshot.docs);
-      final List<Future<bool>> projectChecks = [];
+          final projects = _mapDocsToProjects(snapshot.docs);
+          final List<Future<bool>> projectChecks = [];
 
-      for (final project in projects) {
-        projectChecks.add(_doesProjectHaveUserTasks(project.id!, userId));
-      }
+          for (final project in projects) {
+            projectChecks.add(_doesProjectHaveUserTasks(project.id!, userId));
+          }
 
-      final results = await Future.wait(projectChecks);
-      final filteredProjects = <ProjectModel>[];
+          final results = await Future.wait(projectChecks);
+          final filteredProjects = <ProjectModel>[];
 
-      for (int i = 0; i < projects.length; i++) {
-        if (results[i]) {
-          filteredProjects.add(projects[i]);
-        }
-      }
+          for (int i = 0; i < projects.length; i++) {
+            if (results[i]) {
+              filteredProjects.add(projects[i]);
+            }
+          }
 
-      return filteredProjects;
-    });
+          return filteredProjects;
+        });
   }
 
   Future<bool> _doesProjectHaveUserTasks(
-      String projectId, String userId) async {
+    String projectId,
+    String userId,
+  ) async {
     try {
       final querySnapshot = await _firestore
           .collection('projects')
@@ -220,25 +263,23 @@ class ProjectService {
         .where('isCompleted', isEqualTo: true)
         .snapshots()
         .asyncMap((snapshot) async {
-      final projects = _mapDocsToProjects(snapshot.docs);
-      final List<Future<bool>> projectChecks = [];
+          final projects = _mapDocsToProjects(snapshot.docs);
+          final List<Future<bool>> projectChecks = [];
 
-      for (final project in projects) {
-        projectChecks.add(_doesProjectHaveUserTasks(project.id!, userId));
-      }
+          for (final project in projects) {
+            projectChecks.add(_doesProjectHaveUserTasks(project.id!, userId));
+          }
 
-      final results = await Future.wait(projectChecks);
-      final filteredProjects = <ProjectModel>[];
+          final results = await Future.wait(projectChecks);
+          final filteredProjects = <ProjectModel>[];
 
-      for (int i = 0; i < projects.length; i++) {
-        if (results[i]) {
-          filteredProjects.add(projects[i]);
-        }
-      }
+          for (int i = 0; i < projects.length; i++) {
+            if (results[i]) {
+              filteredProjects.add(projects[i]);
+            }
+          }
 
-      return filteredProjects;
-    });
+          return filteredProjects;
+        });
   }
-
-  
 }

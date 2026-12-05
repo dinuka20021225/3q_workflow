@@ -1,3 +1,5 @@
+import '../../models/input_validation.dart';
+
 import 'package:_3q_workflow/services/auth_service.dart';
 import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
@@ -40,13 +42,15 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   // Method to send password reset link
   Future<void> _sendPasswordResetLink(String email) async {
+    if (_isLoading) return;
     try {
       if (_formKey.currentState!.validate()) {
         setState(() {
           _isLoading = true;
         });
 
-        await AuthService().resetPassword(email);
+        await AuthService().resetPassword(email.trim());
+        if (!mounted) return;
 
         setState(() {
           _isLoading = false;
@@ -55,11 +59,18 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         _showSuccessDialog(email);
       }
     } catch (error) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
       _showErrorDialog('Failed to send reset link: $error');
     }
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
   }
 
   @override
@@ -84,15 +95,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     controller: _emailController,
                     label: "Email",
                     obscureText: false,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return "Please enter your email";
-                      }
-                      if (!RegExp(r'\S+@\S+\.\S+').hasMatch(value)) {
-                        return 'Please enter a valid email address';
-                      }
-                      return null;
-                    },
+                    validator: validateEmail,
                     hintText: '3qinfo01@gmail.com',
                     keyboardType: TextInputType.emailAddress,
                   ),
@@ -109,9 +112,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       text: "Send Reset Link",
                       onPressed: () {
                         _sendPasswordResetLink(_emailController.text);
-                        _emailController.clear();
                       },
-                    )
+                    ),
                 ],
               ),
             ),

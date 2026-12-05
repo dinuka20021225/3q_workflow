@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:percent_indicator/percent_indicator.dart';
+
 import '../constants/app_colors.dart';
 import '../constants/app_text_style.dart';
 import '../models/project_model.dart';
@@ -31,11 +32,13 @@ class ProjectCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Calculate completion statistics
-    final completedCount =
-        tasks.where((task) => task.status == 'Completed').length;
+    final completedCount = tasks
+        .where((task) => task.status == 'Completed')
+        .length;
     final totalTasks = tasks.length;
-    final completionPercent =
-        totalTasks == 0 ? 0.0 : completedCount / totalTasks;
+    final completionPercent = totalTasks == 0
+        ? 0.0
+        : completedCount / totalTasks;
 
     // Return appropriate card type based on user role
     return isAdmin
@@ -80,7 +83,8 @@ class ProjectCard extends StatelessWidget {
     final derivedCompletionDate = _calculateCompletionDate();
     final displayCompletionDate =
         project.completedDate ?? derivedCompletionDate;
-    final isCompleted = project.isCompleted || derivedCompletionDate != null;
+    final isCompleted =
+        tasks.isNotEmpty && tasks.every((task) => task.status == 'Completed');
 
     return GestureDetector(
       // todo
@@ -150,7 +154,9 @@ class ProjectCard extends StatelessWidget {
                         displayCompletionDate != null &&
                         showCompletedDate))
                   _buildDateInfo(
-                      createdAt, isCompleted ? displayCompletionDate : null),
+                    createdAt,
+                    isCompleted ? displayCompletionDate : null,
+                  ),
               ],
             ),
           ],
@@ -165,9 +171,12 @@ class ProjectCard extends StatelessWidget {
 
   /// Calculates the completion date based on the latest completed task
   DateTime? _calculateCompletionDate() {
+    if (tasks.isEmpty || tasks.any((task) => task.status != 'Completed'))
+      return null;
     final completedTasks = tasks
         .where(
-            (task) => task.status == 'Completed' && task.actualEndDate != null)
+          (task) => task.status == 'Completed' && task.actualEndDate != null,
+        )
         .toList();
 
     if (completedTasks.isEmpty) return null;
@@ -196,7 +205,7 @@ class ProjectCard extends StatelessWidget {
       'Sep',
       'Oct',
       'Nov',
-      'Dec'
+      'Dec',
     ];
     return months[month - 1];
   }
@@ -247,10 +256,7 @@ class ProjectCard extends StatelessWidget {
         if (tasks.isNotEmpty)
           Row(
             children: [
-              Text(
-                "Task: ",
-                style: AppTextStyle.headline3,
-              ),
+              Text("Task: ", style: AppTextStyle.headline3),
               Text(
                 "${tasks.where((task) => task.status == 'Completed').length}/${tasks.length}",
                 style: AppTextStyle.headline3,
@@ -284,12 +290,15 @@ class ProjectCard extends StatelessWidget {
             color: AppColors.primaryColor,
           ),
           const SizedBox(width: 8),
-          Text(
-            displayName,
-            style: AppTextStyle.bodyText2.copyWith(
-              fontWeight: FontWeight.w600,
-              color: AppColors.primaryColor,
-              fontSize: 14,
+          Flexible(
+            child: Text(
+              displayName,
+              style: AppTextStyle.bodyText2.copyWith(
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryColor,
+                fontSize: 14,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
@@ -318,9 +327,7 @@ class ProjectCard extends StatelessWidget {
           isCompletionDate
               ? "completed on:\n${_formatDate(displayDate!)}"
               : "created on:\n${_formatDate(displayDate!)}",
-          style: AppTextStyle.bodyText2.copyWith(
-            color: AppColors.primaryColor,
-          ),
+          style: AppTextStyle.bodyText2.copyWith(color: AppColors.primaryColor),
         ),
       ],
     );
@@ -329,10 +336,7 @@ class ProjectCard extends StatelessWidget {
   /// Builds the assigned users avatars with their status
   Widget _assignedUsersAvatars() {
     if (tasks.isEmpty) {
-      return Text(
-        "No users assigned",
-        style: AppTextStyle.bodyText1,
-      );
+      return Text("No users assigned", style: AppTextStyle.bodyText1);
     }
 
     // Group tasks by user and find their latest status

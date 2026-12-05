@@ -31,7 +31,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
       backgroundColor: AppColors.whiteColor,
       appBar: AppBar(
         backgroundColor: AppColors.whiteColor,
-        foregroundColor: AppColors.whiteColor,
+        foregroundColor: AppColors.blackColor,
         surfaceTintColor: AppColors.whiteColor,
       ),
       body: SingleChildScrollView(
@@ -57,10 +57,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
             const SizedBox(height: 24),
 
             // Tasks Section
-            Text(
-              'Tasks',
-              style: AppTextStyle.headline3,
-            ),
+            Text('Tasks', style: AppTextStyle.headline3),
             const SizedBox(height: 8),
             _buildTasksList(),
           ],
@@ -73,15 +70,19 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     return StreamBuilder<List<TaskModel>>(
       stream: _taskService.getTasksForProject(widget.projectModel.id!),
       builder: (context, snapshot) {
+        if (snapshot.hasError)
+          return Text('Unable to load tasks: ${snapshot.error}');
         if (!snapshot.hasData) {
           return const CircularProgressIndicator();
         }
 
         final tasks = snapshot.data!;
-        final completedTasks =
-            tasks.where((task) => task.status == 'Completed').length;
-        final ongoingTasks =
-            tasks.where((task) => task.status == 'Ongoing').length;
+        final completedTasks = tasks
+            .where((task) => task.status == 'Completed')
+            .length;
+        final ongoingTasks = tasks
+            .where((task) => task.status == 'Ongoing')
+            .length;
 
         // Calculate progress (ongoing tasks count as 50% complete)
         final percent = tasks.isEmpty
@@ -128,10 +129,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Project Timeline',
-          style: AppTextStyle.headline3,
-        ),
+        Text('Project Timeline', style: AppTextStyle.headline3),
         const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -176,6 +174,8 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     return StreamBuilder<List<TaskModel>>(
       stream: _taskService.getTasksForProject(widget.projectModel.id!),
       builder: (context, snapshot) {
+        if (snapshot.hasError)
+          return Text('Unable to load tasks: ${snapshot.error}');
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -185,15 +185,19 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
           return Column(
             children: [
               const SizedBox(height: 20),
-              Icon(Icons.task,
-                  size: 60, color: AppColors.greyColor.withValues(alpha: 0.3)),
+              Icon(
+                Icons.task,
+                size: 60,
+                color: AppColors.greyColor.withValues(alpha: 0.3),
+              ),
               const SizedBox(height: 10),
               Text('No tasks yet', style: AppTextStyle.bodyText1),
               const SizedBox(height: 5),
               Text(
                 'Add your first task by clicking the + button',
-                style:
-                    AppTextStyle.bodyText2.copyWith(color: AppColors.greyColor),
+                style: AppTextStyle.bodyText2.copyWith(
+                  color: AppColors.greyColor,
+                ),
               ),
             ],
           );
@@ -260,13 +264,14 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                         const SizedBox(height: 8),
                         Row(
                           children: [
-                            if (task.assignedUserImage != null)
+                            if (task.assignedUserImage?.isNotEmpty ?? false)
                               CircleAvatar(
                                 radius: 16,
-                                backgroundImage:
-                                    NetworkImage(task.assignedUserImage!),
+                                backgroundImage: NetworkImage(
+                                  task.assignedUserImage!,
+                                ),
                               ),
-                            if (task.assignedUserImage != null)
+                            if (task.assignedUserImage?.isNotEmpty ?? false)
                               const SizedBox(width: 8),
                             Text(
                               'Assigned to: ${task.assignedUserName}',
@@ -299,13 +304,40 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     }
   }
 
+  bool _updatingTask = false;
+
+  Future<void> _setTaskStatus(
+    BuildContext dialogContext,
+    TaskModel task,
+    String status,
+  ) async {
+    if (_updatingTask) return;
+    _updatingTask = true;
+    try {
+      await _taskService.updateTaskStatus(
+        projectId: widget.projectModel.id!,
+        taskId: task.id!,
+        status: status,
+      );
+      if (dialogContext.mounted) Navigator.pop(dialogContext);
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to update task: $error')),
+        );
+    } finally {
+      _updatingTask = false;
+    }
+  }
+
   void _showTaskDialog(TaskModel task) {
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           title: Text(task.title),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -334,73 +366,45 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                     ),
                     label: const Text(
                       "Mark as Ongoing",
-                      style: TextStyle(
-                        color: AppColors.whiteColor,
-                      ),
+                      style: TextStyle(color: AppColors.whiteColor),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.orange,
                       minimumSize: const Size(double.infinity, 48),
                     ),
                     onPressed: () async {
-                      await _taskService.updateTaskStatus(
-                        projectId: widget.projectModel.id!,
-                        taskId: task.id!,
-                        status: 'Ongoing',
-                      );
-                      Navigator.pop(context);
+                      await _setTaskStatus(context, task, 'Ongoing');
                     },
                   ),
                 if (task.status != 'Ongoing') const SizedBox(height: 8),
                 ElevatedButton.icon(
-                  icon: const Icon(
-                    Icons.check,
-                    color: AppColors.whiteColor,
-                  ),
+                  icon: const Icon(Icons.check, color: AppColors.whiteColor),
                   label: const Text(
                     "Mark as Completed",
-                    style: TextStyle(
-                      color: AppColors.whiteColor,
-                    ),
+                    style: TextStyle(color: AppColors.whiteColor),
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primaryColor,
                     minimumSize: const Size(double.infinity, 48),
                   ),
                   onPressed: () async {
-                    await _taskService.updateTaskStatus(
-                      projectId: widget.projectModel.id!,
-                      taskId: task.id!,
-                      status: 'Completed',
-                    );
-                    Navigator.pop(context);
+                    await _setTaskStatus(context, task, 'Completed');
                   },
                 ),
                 if (task.status == 'Ongoing') const SizedBox(height: 8),
                 if (task.status == 'Ongoing')
                   ElevatedButton.icon(
-                    icon: const Icon(
-                      Icons.replay,
-                      color: AppColors.whiteColor,
-                    ),
+                    icon: const Icon(Icons.replay, color: AppColors.whiteColor),
                     label: const Text(
                       "Mark as Not Started",
-                      style: TextStyle(
-                        color: AppColors.whiteColor,
-                      ),
+                      style: TextStyle(color: AppColors.whiteColor),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.grey,
                       minimumSize: const Size(double.infinity, 48),
                     ),
                     onPressed: () async {
-                      await _taskService.updateTaskStatus(
-                        projectId: widget.projectModel.id!,
-                        taskId: task.id!,
-                        status:
-                            'Not Started', // or whatever your default status is
-                      );
-                      Navigator.pop(context);
+                      await _setTaskStatus(context, task, 'Not Started');
                     },
                   ),
               ],

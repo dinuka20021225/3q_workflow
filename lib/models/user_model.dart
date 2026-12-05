@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'date_value.dart';
 
 class UserModel {
   final String id;
@@ -26,8 +26,8 @@ class UserModel {
       name: json['name'] as String? ?? '',
       email: json['email'] as String? ?? '',
       profilePictureUrl: json['profilePictureUrl'] as String? ?? '',
-      createdAt: (json['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      updatedAt: (json['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      createdAt: dateValue(json['createdAt']) ?? DateTime.now(),
+      updatedAt: dateValue(json['updatedAt']) ?? DateTime.now(),
       isAdmin: json['isAdmin'] ?? false,
     );
   }

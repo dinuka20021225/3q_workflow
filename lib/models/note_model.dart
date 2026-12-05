@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'date_value.dart';
 
 class NoteModel {
   final String id;
@@ -34,7 +34,8 @@ class NoteModel {
       content: map['content'] ?? '',
       createdById: map['createdById'] ?? '',
       createdByName: map['createdByName'] ?? '',
-      createdAt: (map['createdAt'] as Timestamp).toDate(),
+      createdAt:
+          dateValue(map['createdAt']) ?? DateTime.fromMillisecondsSinceEpoch(0),
     );
   }
 }

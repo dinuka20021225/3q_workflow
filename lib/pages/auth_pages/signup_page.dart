@@ -1,4 +1,7 @@
+import '../../models/input_validation.dart';
+
 import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -33,29 +36,31 @@ class _SignupPageState extends State<SignupPage> {
 
   Future<void> _pickImage() async {
     final pickedFile = await _picker.pickImage(source: ImageSource.gallery);
-    if (pickedFile != null) {
+    if (pickedFile != null && mounted) {
       setState(() => _profileImage = File(pickedFile.path));
     }
   }
 
   Future<void> _signUp() async {
+    if (_isLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _isLoading = true);
 
     try {
       await AuthService().createUserWithEmailAndPassword(
         email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
+        password: _passwordController.text,
         name: _nameController.text.trim(),
         profileImage: _profileImage,
       );
 
       // Navigate to home page and fetch fresh data
+      if (!mounted) return;
       GoRouter.of(context).go('/main');
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -86,8 +91,10 @@ class _SignupPageState extends State<SignupPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text("Create Your Account",
-                          style: AppTextStyle.headline2),
+                      Text(
+                        "Create Your Account",
+                        style: AppTextStyle.headline2,
+                      ),
                       const SizedBox(height: 5),
                       const Text("Sign up to start organizing your workflow"),
                       const SizedBox(height: 30),
@@ -96,8 +103,9 @@ class _SignupPageState extends State<SignupPage> {
                           children: [
                             CircleAvatar(
                               radius: 65,
-                              backgroundColor:
-                                  AppColors.greyColor.withValues(alpha: 0.2),
+                              backgroundColor: AppColors.greyColor.withValues(
+                                alpha: 0.2,
+                              ),
                               backgroundImage: _profileImage != null
                                   ? FileImage(_profileImage!)
                                   : null,
@@ -106,7 +114,9 @@ class _SignupPageState extends State<SignupPage> {
                                       "lib/assets/user-regular-full.svg",
                                       width: 45,
                                       colorFilter: const ColorFilter.mode(
-                                      AppColors.darkPrimaryColor, BlendMode.srcIn),
+                                        AppColors.darkPrimaryColor,
+                                        BlendMode.srcIn,
+                                      ),
                                     )
                                   : null,
                             ),
@@ -116,8 +126,11 @@ class _SignupPageState extends State<SignupPage> {
                               child: IconButton(
                                 icon: CircleAvatar(
                                   backgroundColor: AppColors.blackColor,
-                                  child: const FaIcon(FontAwesomeIcons.camera,
-                                      color: Colors.white, size: 20),
+                                  child: const FaIcon(
+                                    FontAwesomeIcons.camera,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
                                 ),
                                 onPressed: _pickImage,
                               ),
@@ -141,14 +154,7 @@ class _SignupPageState extends State<SignupPage> {
                         label: "Email",
                         hintText: "ex: 3qinfo01@gmail.com",
                         controller: _emailController,
-                        validator: (value) {
-                          if (value == null || value.isEmpty)
-                            return "Enter your email";
-                          if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(value)) {
-                            return "Enter valid email";
-                          }
-                          return null;
-                        },
+                        validator: validateEmail,
                         obscureText: false,
                         keyboardType: TextInputType.emailAddress,
                       ),

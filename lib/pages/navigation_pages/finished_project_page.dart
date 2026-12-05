@@ -55,8 +55,10 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
   Future<void> _deleteProject(String projectId) async {
     if (!_isAdmin) {
       if (mounted) {
-        UtilsFunctions()
-            .showSnackBar(context, "Only administrators can delete projects");
+        UtilsFunctions().showSnackBar(
+          context,
+          "Only administrators can delete projects",
+        );
       }
       return;
     }
@@ -66,7 +68,8 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
       builder: (context) => AlertDialog(
         title: const Text('Confirm Deletion'),
         content: const Text(
-            'This will permanently delete the project and all its tasks.'),
+          'This will permanently delete the project and all its tasks.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -122,6 +125,14 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
                 return const Center(child: CircularProgressIndicator());
               }
 
+              if (projectSnapshot.hasError) {
+                return Center(
+                  child: Text(
+                    'Unable to load projects: ${projectSnapshot.error}',
+                  ),
+                );
+              }
+
               if (!projectSnapshot.hasData || projectSnapshot.data!.isEmpty) {
                 return _buildEmptyState();
               }
@@ -139,6 +150,10 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
                         return const SizedBox();
                       }
 
+                      if (taskSnapshot.hasError)
+                        return Text(
+                          'Unable to load tasks: ${taskSnapshot.error}',
+                        );
                       if (!taskSnapshot.hasData) return const SizedBox();
 
                       final tasks = taskSnapshot.data!;
@@ -148,8 +163,9 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
                       final totalTasks = tasks.length;
 
                       if (totalTasks > 0 && completed == totalTasks) {
-                        final completionDate =
-                            calculateProjectCompletionDate(tasks);
+                        final completionDate = calculateProjectCompletionDate(
+                          tasks,
+                        );
 
                         final completedProject = project.copyWith(
                           isCompleted: true,
@@ -165,11 +181,13 @@ class _FinishedProjectPageState extends State<FinishedProjectPage> {
                             onDelete: () => _deleteProject(project.id!),
                             showCompletedDate: true,
                             onTap: () {
-                              GoRouter.of(context)
-                                  .push("/projectDetail", extra: {
-                                'project': project,
-                                'task': tasks.isNotEmpty ? tasks.first : null,
-                              });
+                              GoRouter.of(context).push(
+                                "/projectDetail",
+                                extra: {
+                                  'project': project,
+                                  'task': tasks.isNotEmpty ? tasks.first : null,
+                                },
+                              );
                             },
                           ),
                         );

@@ -27,6 +27,7 @@ class _SignoutPageState extends State<SignoutPage> {
   UserModel? _currentUser;
   bool _isLoading = true;
   bool _isSaving = false;
+  String? _loadError;
 
   final TextEditingController _nameController = TextEditingController();
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
@@ -40,20 +41,23 @@ class _SignoutPageState extends State<SignoutPage> {
   Future<void> _loadUser() async {
     try {
       final user = await AuthService().getCurrentUserModel();
+      if (!mounted) return;
       setState(() {
         _currentUser = user;
         _nameController.text = user?.name ?? '';
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
+      _loadError = e.toString();
       print("Error loading user: $e");
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _pickImage() async {
     final pickedFile = await _picker.pickImage(source: ImageSource.gallery);
-    if (pickedFile != null) {
+    if (pickedFile != null && mounted) {
       setState(() {
         _profileImage = File(pickedFile.path);
       });
@@ -82,54 +86,65 @@ class _SignoutPageState extends State<SignoutPage> {
           .collection('users')
           .doc(_currentUser!.id)
           .update({
-        'name': _nameController.text.trim(),
-        'profilePictureUrl': profileImageUrl,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+            'name': _nameController.text.trim(),
+            'profilePictureUrl': profileImageUrl,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
 
-      UtilsFunctions().showSnackBar(
-        context,
-        'Profile updated successfully!',
-      );
+      if (!mounted) return;
+      UtilsFunctions().showSnackBar(context, 'Profile updated successfully!');
 
       await _loadUser();
-      GoRouter.of(context).go('/');
+      if (mounted) GoRouter.of(context).go('/');
     } catch (e) {
       print("Error saving changes: $e");
+      if (!mounted) return;
       UtilsFunctions().showSnackBar(context, 'Failed to save changes: $e');
     } finally {
-      setState(() {
-        _isSaving = false;
-      });
+      if (mounted)
+        setState(() {
+          _isSaving = false;
+        });
     }
   }
 
   Future<void> _signOut() async {
     try {
       await AuthService().signOut();
-      GoRouter.of(context).go('/signin');
+      if (mounted) GoRouter.of(context).go('/signin');
     } catch (e) {
       print("Error signing out: $e");
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to sign out: $e')),
-      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Failed to sign out: $e')));
     }
   }
 
   @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+    if (_loadError != null || (!_isLoading && _currentUser == null)) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Profile')),
+        body: Center(
+          child: Text(
+            _loadError ?? 'Your account profile could not be loaded.',
+          ),
+        ),
       );
+    }
+    if (_isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     return Scaffold(
       backgroundColor: AppColors.whiteColor,
-      appBar: AppBar(
-        backgroundColor: AppColors.whiteColor,
-        elevation: 0,
-      ),
+      appBar: AppBar(backgroundColor: AppColors.whiteColor, elevation: 0),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -145,21 +160,27 @@ class _SignoutPageState extends State<SignoutPage> {
                         children: [
                           CircleAvatar(
                             radius: 65,
-                            backgroundColor:
-                                AppColors.greyColor.withValues(alpha: 0.2),
+                            backgroundColor: AppColors.greyColor.withValues(
+                              alpha: 0.2,
+                            ),
                             backgroundImage: _profileImage != null
                                 ? FileImage(_profileImage!)
                                 : (_currentUser!.profilePictureUrl.isNotEmpty
-                                    ? NetworkImage(
-                                        _currentUser!.profilePictureUrl)
-                                    : null) as ImageProvider<Object>?,
-                            child: _profileImage == null &&
+                                          ? NetworkImage(
+                                              _currentUser!.profilePictureUrl,
+                                            )
+                                          : null)
+                                      as ImageProvider<Object>?,
+                            child:
+                                _profileImage == null &&
                                     _currentUser!.profilePictureUrl.isEmpty
                                 ? SvgPicture.asset(
                                     "lib/assets/user-regular-full.svg",
                                     width: 45,
                                     colorFilter: const ColorFilter.mode(
-                                      AppColors.darkPrimaryColor, BlendMode.srcIn),
+                                      AppColors.darkPrimaryColor,
+                                      BlendMode.srcIn,
+                                    ),
                                   )
                                 : null,
                           ),
@@ -231,10 +252,7 @@ class _SignoutPageState extends State<SignoutPage> {
                 ),
               ),
               Center(
-                child: CustomButton(
-                  text: "Sign Out",
-                  onPressed: _signOut,
-                ),
+                child: CustomButton(text: "Sign Out", onPressed: _signOut),
               ),
               const SizedBox(height: 20),
             ],

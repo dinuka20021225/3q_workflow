@@ -24,7 +24,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  late final Future<Map<String, dynamic>> _loadDataFuture;
+  late Future<Map<String, dynamic>> _loadDataFuture;
 
   @override
   void initState() {
@@ -34,6 +34,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<Map<String, dynamic>> _loadData() async {
     final user = await AuthService().getCurrentUserModel();
+    if (user == null) throw StateError('Please sign in again.');
     final projects = (await ProjectService().getAllProjects())
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final tasks = await TaskService().getAllTasks();
@@ -44,19 +45,21 @@ class _HomePageState extends State<HomePage> {
     // Gather only ongoing projects
     List<Map<String, dynamic>> ongoingProjectsWithTasks = [];
     for (final project in projects) {
-      final taskList =
-          await TaskService().getTasksForProject(project.id!).first;
-      if (taskList.isEmpty) continue;
+      final taskList = await TaskService()
+          .getTasksForProject(project.id!)
+          .first;
+      if (taskList.isEmpty) {
+        ongoingProjectsWithTasks.add({'project': project, 'tasks': taskList});
+        continue;
+      }
 
-      final completedCount =
-          taskList.where((task) => task.status == "Completed").length;
+      final completedCount = taskList
+          .where((task) => task.status == "Completed")
+          .length;
       final completion = completedCount / taskList.length;
 
       if (completion < 1.0) {
-        ongoingProjectsWithTasks.add({
-          'project': project,
-          'tasks': taskList,
-        });
+        ongoingProjectsWithTasks.add({'project': project, 'tasks': taskList});
       }
     }
 
@@ -81,9 +84,8 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to sign out: $e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Failed to sign out: $e')));
       }
     }
   }
@@ -96,6 +98,13 @@ class _HomePageState extends State<HomePage> {
         elevation: 0,
         backgroundColor: AppColors.whiteColor,
         surfaceTintColor: AppColors.whiteColor,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh',
+            onPressed: () => setState(() => _loadDataFuture = _loadData()),
+          ),
+        ],
         title: FutureBuilder(
           future: _loadDataFuture,
           builder: (context, snapshot) {
@@ -114,10 +123,7 @@ class _HomePageState extends State<HomePage> {
             return const SizedBox.shrink();
           }
           final user = snapshot.data!['user'] as UserModel;
-          return CustomDrawer(
-            user: user,
-            onSignOut: () => _signOut(context),
-          );
+          return CustomDrawer(user: user, onSignOut: () => _signOut(context));
         },
       ),
       body: FutureBuilder(
@@ -128,8 +134,24 @@ class _HomePageState extends State<HomePage> {
           }
           if (snapshot.hasError) {
             return Center(
-              child: Text("Error: ${snapshot.error}",
-                  style: AppTextStyle.bodyText1),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "Unable to load your dashboard: ${snapshot.error}",
+                    style: AppTextStyle.bodyText1,
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        setState(() => _loadDataFuture = _loadData()),
+                    child: const Text('Retry'),
+                  ),
+                  TextButton(
+                    onPressed: () => _signOut(context),
+                    child: const Text('Sign Out'),
+                  ),
+                ],
+              ),
             );
           }
 
@@ -153,9 +175,12 @@ class _HomePageState extends State<HomePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text("Loading...", style: AppTextStyle.headline2),
-            Text("Please wait...",
-                style: AppTextStyle.bodyText2
-                    .copyWith(color: AppColors.greyColor)),
+            Text(
+              "Please wait...",
+              style: AppTextStyle.bodyText2.copyWith(
+                color: AppColors.greyColor,
+              ),
+            ),
           ],
         ),
       ],
@@ -180,9 +205,12 @@ class _HomePageState extends State<HomePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text("Hi, ${user.name} 👋", style: AppTextStyle.headline2),
-            Text("Welcome back to 3Q Workflow",
-                style: AppTextStyle.bodyText2
-                    .copyWith(color: AppColors.greyColor)),
+            Text(
+              "Welcome back to 3Q Workflow",
+              style: AppTextStyle.bodyText2.copyWith(
+                color: AppColors.greyColor,
+              ),
+            ),
           ],
         ),
       ],
@@ -207,17 +235,20 @@ class _HomePageState extends State<HomePage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               ProgressCard(
-                  label: "Projects",
-                  value: projectCount,
-                  icon: FontAwesomeIcons.folder),
+                label: "Projects",
+                value: projectCount,
+                icon: FontAwesomeIcons.folder,
+              ),
               ProgressCard(
-                  label: "Completed",
-                  value: completedTasks,
-                  icon: FontAwesomeIcons.circleCheck),
+                label: "Completed",
+                value: completedTasks,
+                icon: FontAwesomeIcons.circleCheck,
+              ),
               ProgressCard(
-                  label: "Users",
-                  value: userCount,
-                  icon: FontAwesomeIcons.users),
+                label: "Users",
+                value: userCount,
+                icon: FontAwesomeIcons.users,
+              ),
             ],
           ),
           const SizedBox(height: 24),
@@ -231,11 +262,12 @@ class _HomePageState extends State<HomePage> {
                 text: "See All",
                 onPressed: () {
                   // Access the MainPage state to change tab
-                  final mainPageState =
-                      context.findAncestorStateOfType<MainPageState>();
+                  final mainPageState = context
+                      .findAncestorStateOfType<MainPageState>();
                   if (mainPageState != null && mainPageState.mounted) {
-                    mainPageState
-                        .changeTab(1); // Switch to Ongoing tab (index 1)
+                    mainPageState.changeTab(
+                      1,
+                    ); // Switch to Ongoing tab (index 1)
                   }
                 },
               ),
@@ -267,10 +299,7 @@ class _HomePageState extends State<HomePage> {
                   onTap: () {
                     GoRouter.of(context).push(
                       "/projectDetail",
-                      extra: {
-                        'project': project,
-                        'task': null,
-                      },
+                      extra: {'project': project, 'task': null},
                     );
                   },
                 );
@@ -286,14 +315,18 @@ class _HomePageState extends State<HomePage> {
     return Center(
       child: Column(
         children: [
-          FaIcon(FontAwesomeIcons.clipboardList,
-              size: 60, color: AppColors.greyColor.withValues(alpha: 0.5)),
+          FaIcon(
+            FontAwesomeIcons.clipboardList,
+            size: 60,
+            color: AppColors.greyColor.withValues(alpha: 0.5),
+          ),
           const SizedBox(height: 10),
           Text("No ongoing projects 🎉", style: AppTextStyle.headline3),
           const SizedBox(height: 5),
-          Text("You're all caught up for now.",
-              style:
-                  AppTextStyle.bodyText2.copyWith(color: AppColors.greyColor)),
+          Text(
+            "You're all caught up for now.",
+            style: AppTextStyle.bodyText2.copyWith(color: AppColors.greyColor),
+          ),
         ],
       ),
     );

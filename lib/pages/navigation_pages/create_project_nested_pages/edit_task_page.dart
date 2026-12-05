@@ -13,7 +13,8 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class EditTaskPage extends StatefulWidget {
   final TaskModel? task;
-  const EditTaskPage({super.key, this.task, required String projectId});
+  const EditTaskPage({super.key, this.task, this.departmentId});
+  final String? departmentId;
 
   @override
   State<EditTaskPage> createState() => _EditTaskPageState();
@@ -46,7 +47,6 @@ class _EditTaskPageState extends State<EditTaskPage> {
         _assignedUser = UserModel(
           id: task.assignedUserId!,
           name: task.assignedUserName ?? '',
-          profilePictureUrl: task.assignedUserImage ?? '',
           email: '',
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
@@ -67,6 +67,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
       context: context,
       config: CalendarDatePicker2WithActionButtonsConfig(
         calendarType: CalendarDatePicker2Type.range,
+        disableMonthPicker: true,
       ),
       dialogSize: const Size(325, 400),
       value: _selectedDates,
@@ -88,7 +89,8 @@ class _EditTaskPageState extends State<EditTaskPage> {
   Future<void> _selectUser(BuildContext context) async {
     final result = await showDialog<UserModel>(
       context: context,
-      builder: (context) => const UserSelectionDialog(),
+      builder: (context) =>
+          UserSelectionDialog(departmentId: widget.departmentId),
     );
 
     if (result != null && mounted) {
@@ -130,7 +132,6 @@ class _EditTaskPageState extends State<EditTaskPage> {
       endDate: _selectedDates[1]!,
       assignedUserId: _assignedUser?.id,
       assignedUserName: _assignedUser?.name,
-      assignedUserImage: _assignedUser?.profilePictureUrl,
     );
   }
 
@@ -158,13 +159,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.whiteColor,
-      appBar: AppBar(
-        backgroundColor: AppColors.whiteColor,
-        foregroundColor: AppColors.blackColor,
-        surfaceTintColor: AppColors.whiteColor,
-        title: Text("Edit Task", style: AppTextStyle.headline2),
-      ),
+      appBar: AppBar(title: Text("Edit Task", style: AppTextStyle.headline2)),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(15),
@@ -192,32 +187,25 @@ class _EditTaskPageState extends State<EditTaskPage> {
                   ),
                 ),
                 const SizedBox(height: 15),
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: MediaQuery.of(context).size.width * 0.43,
-                      child: SmallButton(
-                        text: "Assign User",
-                        onPressed: () => _selectUser(context),
-                        icon: FontAwesomeIcons.user,
-                      ),
+                    SmallButton(
+                      text: "Assign User",
+                      onPressed: () => _selectUser(context),
+                      icon: FontAwesomeIcons.user,
                     ),
-                    const SizedBox(width: 10),
-                    if (_assignedUser != null)
-                      Expanded(
-                        child: Text(
-                          _assignedUser!.name,
-                          style: AppTextStyle.bodyText1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+                    if (_assignedUser != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_assignedUser!.name, style: AppTextStyle.bodyText1),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 20),
                 Container(
                   padding: const EdgeInsets.all(15),
                   decoration: BoxDecoration(
-                    color: AppColors.whiteColor,
+                    color: Theme.of(context).colorScheme.surface,
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(

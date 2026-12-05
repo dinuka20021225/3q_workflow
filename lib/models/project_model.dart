@@ -3,6 +3,7 @@ import 'date_value.dart';
 class ProjectModel {
   static const _unchangedDate = Object();
   final String? id;
+  final String? departmentId;
   final String projectName;
   final String projectDescription;
   final DateTime createdAt;
@@ -14,6 +15,7 @@ class ProjectModel {
 
   ProjectModel({
     this.id,
+    this.departmentId,
     required this.projectName,
     required this.projectDescription,
     DateTime? createdAt,
@@ -39,6 +41,7 @@ class ProjectModel {
   }) {
     return ProjectModel(
       id: id ?? this.id,
+      departmentId: departmentId,
       projectName: projectName ?? this.projectName,
       projectDescription: projectDescription ?? this.projectDescription,
       createdAt: createdAt ?? this.createdAt,
@@ -55,6 +58,7 @@ class ProjectModel {
   Map<String, dynamic> toJson() {
     return {
       'projectName': projectName,
+      if (departmentId != null) 'departmentId': departmentId,
       'projectDescription': projectDescription,
       'createdAt': createdAt,
       'updatedAt': updatedAt,
@@ -68,6 +72,7 @@ class ProjectModel {
   factory ProjectModel.fromJson(Map<String, dynamic> json, {String? id}) {
     return ProjectModel(
       id: id ?? json['id'],
+      departmentId: json['departmentId'] as String?,
       projectName: json['projectName'] as String? ?? '',
       projectDescription: json['projectDescription'] as String? ?? '',
       createdAt: dateValue(json['createdAt']) ?? DateTime.now(),

@@ -2,20 +2,20 @@ import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/models/user_model.dart';
-import 'package:_3q_workflow/services/auth_service.dart';
+import 'package:_3q_workflow/provider/home_data_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
-import 'package:_3q_workflow/widgets/function.dart';
 import 'package:_3q_workflow/widgets/small_button.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:_3q_workflow/widgets/user_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class AddTaskPage extends StatefulWidget {
-  final TaskModel? task;
-  const AddTaskPage({super.key, this.task, required String projectId});
+  const AddTaskPage({super.key, this.departmentId});
+  final String? departmentId;
 
   @override
   State<AddTaskPage> createState() => _AddTaskPageState();
@@ -42,6 +42,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
       context: context,
       config: CalendarDatePicker2WithActionButtonsConfig(
         calendarType: CalendarDatePicker2Type.range,
+        disableMonthPicker: true,
       ),
       dialogSize: const Size(325, 400),
       value: _selectedDates,
@@ -64,7 +65,8 @@ class _AddTaskPageState extends State<AddTaskPage> {
     final result = await showDialog<UserModel>(
       barrierDismissible: false,
       context: context,
-      builder: (context) => const UserSelectionDialog(),
+      builder: (context) =>
+          UserSelectionDialog(departmentId: widget.departmentId),
     );
 
     if (result != null && mounted) {
@@ -103,20 +105,13 @@ class _AddTaskPageState extends State<AddTaskPage> {
       endDate: _selectedDates[1]!,
       assignedUserId: _assignedUser?.id,
       assignedUserName: _assignedUser?.name,
-      assignedUserImage: _assignedUser?.profilePictureUrl,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.whiteColor,
-      appBar: AppBar(
-        backgroundColor: AppColors.whiteColor,
-        foregroundColor: AppColors.blackColor,
-        surfaceTintColor: AppColors.whiteColor,
-        title: Text("Add Task", style: AppTextStyle.headline2),
-      ),
+      appBar: AppBar(title: Text("Add Task", style: AppTextStyle.headline2)),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(15),
@@ -144,29 +139,25 @@ class _AddTaskPageState extends State<AddTaskPage> {
                   ),
                 ),
                 const SizedBox(height: 15),
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SmallButton(
                       text: "Assign User",
                       onPressed: () => _selectUser(context),
                       icon: FontAwesomeIcons.user,
                     ),
-                    const SizedBox(width: 10),
-                    if (_assignedUser != null)
-                      Expanded(
-                        child: Text(
-                          _assignedUser!.name,
-                          style: AppTextStyle.bodyText1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
+                    if (_assignedUser != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_assignedUser!.name, style: AppTextStyle.bodyText1),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 20),
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.whiteColor,
+                    color: Theme.of(context).colorScheme.surface,
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(
@@ -295,146 +286,148 @@ class _AddTaskPageState extends State<AddTaskPage> {
 }
 
 class UserSelectionDialog extends StatefulWidget {
-  const UserSelectionDialog({super.key});
+  const UserSelectionDialog({super.key, this.departmentId});
+  final String? departmentId;
 
   @override
   State<UserSelectionDialog> createState() => _UserSelectionDialogState();
 }
 
 class _UserSelectionDialogState extends State<UserSelectionDialog> {
-  final AuthService _authService = AuthService();
-  List<UserModel> _users = [];
-  bool _isLoading = true;
+  String _query = '';
+  late final _members = widget.departmentId == null
+      ? null
+      : context
+            .read<HomeDataProvider>()
+            .workspace
+            ?.members
+            .where('departmentId', isEqualTo: widget.departmentId)
+            .snapshots();
 
-  final TextEditingController _searchController = TextEditingController();
-  List<UserModel> _filteredUsers = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _loadUsers();
-    _searchController.addListener(() {
-      _filterUsers(_searchController.text);
-    });
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadUsers() async {
-    try {
-      final currentUser = await _authService.getCurrentUserModel();
-      if (currentUser != null) {
-        final snapshot = await FirebaseFirestore.instance
-            .collection('users')
-            .get();
-        final allUsers = snapshot.docs
-            .map((doc) => UserModel.fromJson({...doc.data(), 'id': doc.id}))
-            .where((user) => user.id != currentUser.id)
-            .toList();
-
-        if (!mounted) return;
-        setState(() {
-          _users = allUsers;
-          _isLoading = false;
-          _filteredUsers = allUsers;
-        });
-      } else if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
-      UtilsFunctions().showSnackBar(context, 'Error loading users: $e');
-    }
-  }
-
-  void _filterUsers(String query) {
-    final filtered = _users.where((user) {
-      final nameLower = user.name.toLowerCase();
-      final queryLower = query.toLowerCase();
-      return nameLower.contains(queryLower);
-    }).toList();
-
-    setState(() {
-      _filteredUsers = filtered;
-    });
-  }
-
-  // --------- Assign User DialogBox -----------
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: AppColors.whiteColor,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      title: const Text("Assign to User"),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: MediaQuery.sizeOf(context).height * 0.5,
-        child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: 'Search by username...',
-                      prefixIcon: const Icon(Icons.search),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
+    final data = context.watch<HomeDataProvider>();
+    final users =
+        data.users
+            .where(
+              (user) =>
+                  user.id != data.userId &&
+                  (user.name.toLowerCase().contains(_query) ||
+                      user.email.toLowerCase().contains(_query)),
+            )
+            .toList()
+          ..sort((a, b) => a.name.compareTo(b.name));
+    return StreamBuilder(
+      stream: _members,
+      builder: (context, snapshot) {
+        final ids = snapshot.data?.docs.map((doc) => doc.id).toSet() ?? {};
+        final eligibleUsers = data.workspace == null
+            ? users
+            : users.where((user) => ids.contains(user.id)).toList();
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480, maxHeight: 520),
+            child: CustomScrollView(
+              shrinkWrap: true,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Assign to User',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Cancel',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (data.usersLoading ||
+                    snapshot.connectionState == ConnectionState.waiting)
+                  const SliverToBoxAdapter(
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (data.usersError != null)
+                  SliverToBoxAdapter(
+                    child: TextButton(
+                      onPressed: data.retry,
+                      child: const Text('Retry loading users'),
+                    ),
+                  )
+                else if (snapshot.hasError)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Could not load department members. Close and reopen the picker to retry.',
                       ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 15,
+                    ),
+                  )
+                else ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: TextField(
+                        onChanged: (query) =>
+                            setState(() => _query = query.trim().toLowerCase()),
+                        decoration: const InputDecoration(
+                          labelText: 'Search by name or email',
+                          prefixIcon: Icon(Icons.search),
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: _filteredUsers.isEmpty
-                        ? const Center(child: Text("No users found."))
-                        : ListView.builder(
-                            shrinkWrap: true,
-                            itemCount: _filteredUsers.length,
-                            itemBuilder: (context, index) {
-                              final user = _filteredUsers[index];
-                              return ListTile(
-                                leading: user.profilePictureUrl.isNotEmpty
-                                    ? CircleAvatar(
-                                        backgroundImage: NetworkImage(
-                                          user.profilePictureUrl,
-                                        ),
-                                      )
-                                    : const CircleAvatar(
-                                        child: Icon(Icons.person),
-                                      ),
-                                title: Text(user.name),
-                                subtitle: Text(user.email),
-                                onTap: () {
-                                  Navigator.of(context).pop(user);
-                                },
-                              );
-                            },
+                  if (eligibleUsers.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('No matching department members.'),
+                      ),
+                    )
+                  else
+                    SliverList.builder(
+                      itemCount: eligibleUsers.length,
+                      itemBuilder: (context, index) {
+                        final user = eligibleUsers[index];
+                        return ListTile(
+                          leading: UserAvatar.forUser(user),
+                          title: Text(user.name),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (data.departmentNameFor(user)
+                                  case final String name)
+                                Text(name),
+                              Text(
+                                user.email,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
-                  ),
+                          onTap: () => Navigator.of(context).pop(user),
+                        );
+                      },
+                    ),
                 ],
-              ),
-      ),
-      actions: [
-        ElevatedButton(
-          style: ButtonStyle(
-            backgroundColor: WidgetStateProperty.all(AppColors.primaryColor),
+              ],
+            ),
           ),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text("Cancel", style: TextStyle(color: AppColors.whiteColor)),
-        ),
-      ],
+        );
+      },
     );
   }
 }

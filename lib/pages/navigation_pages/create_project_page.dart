@@ -1,89 +1,80 @@
-import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/pages/navigation_pages/create_note_tab.dart';
 import 'package:_3q_workflow/pages/navigation_pages/create_project_tab.dart';
-import 'package:_3q_workflow/services/auth_service.dart';
+import 'package:_3q_workflow/provider/home_data_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:lottie/lottie.dart';
 
-class CreateProjectPage extends StatefulWidget {
+class CreateProjectPage extends StatelessWidget {
   const CreateProjectPage({super.key});
 
   @override
-  State<CreateProjectPage> createState() => _CreateProjectPageState();
-}
-
-class _CreateProjectPageState extends State<CreateProjectPage> {
-  final AuthService _authService = AuthService();
-  bool _isAdmin = false;
-  bool _authChecked = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkAdminStatus();
-  }
-
-  Future<void> _checkAdminStatus() async {
-    final isAdmin = await _authService.isAdmin();
-    if (mounted) {
-      setState(() {
-        _isAdmin = isAdmin;
-        _authChecked = true;
-      });
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (!_authChecked) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+    final data = context.watch<HomeDataProvider>();
+    final user = data.user;
+    if (user == null) {
+      return Scaffold(
+        body: Center(
+          child: data.profileError == null
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Unable to load your profile: ${data.profileError}'),
+                    TextButton(
+                      onPressed: data.retry,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+        ),
       );
     }
-
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        backgroundColor: AppColors.whiteColor,
-        appBar: AppBar(
-          backgroundColor: AppColors.whiteColor,
-          title: Text("Workspace", style: AppTextStyle.headline2),
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: "Project"),
-              Tab(text: "Note"),
-            ],
-          ),
+    final canCreateProject = !data.isUnassigned && data.isAdmin;
+    final note = data.isUnassigned
+        ? const _WorkspaceMessage(
+            message: 'You can create notes once you join a department.',
+          )
+        : CreateNoteTab(
+            key: ValueKey(user.id),
+            user: user,
+            firestore: data.workspace?.db,
+          );
+    final page = Scaffold(
+      appBar: AppBar(
+        title: Text(
+          canCreateProject || data.isUnassigned ? 'Workspace' : 'Notes',
+          style: AppTextStyle.headline2,
         ),
-        body: TabBarView(
-          children: [
-            _isAdmin ? const CreateProjectTab() : _AccessDeniedTab(),
-            const CreateNoteTab(),
-          ],
-        ),
+        bottom: canCreateProject
+            ? const TabBar(
+                tabs: [
+                  Tab(text: 'Project'),
+                  Tab(text: 'Note'),
+                ],
+              )
+            : null,
       ),
+      body: canCreateProject
+          ? TabBarView(children: [const CreateProjectTab(), note])
+          : note,
     );
+    return canCreateProject
+        ? DefaultTabController(length: 2, child: page)
+        : page;
   }
 }
 
-class _AccessDeniedTab extends StatelessWidget {
+class _WorkspaceMessage extends StatelessWidget {
+  const _WorkspaceMessage({required this.message});
+
+  final String message;
+
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        LottieBuilder.asset(
-          "lib/assets/acces_denide.json",
-          width: 100,
-        ),
-        Text(
-          "Only Admin can create new projects.",
-          style: AppTextStyle.bodyText1,
-          textAlign: TextAlign.center,
-        ),
-        
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(message, textAlign: TextAlign.center),
+    ),
+  );
 }

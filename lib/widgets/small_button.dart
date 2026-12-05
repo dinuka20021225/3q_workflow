@@ -29,7 +29,12 @@ class SmallButton extends StatelessWidget {
         children: [
           if (icon != null) FaIcon(icon, color: AppColors.whiteColor),
           if (icon != null) const SizedBox(width: 5),
-          Text(text, style: const TextStyle(color: AppColors.whiteColor)),
+          Flexible(
+            child: Text(
+              text,
+              style: const TextStyle(color: AppColors.whiteColor),
+            ),
+          ),
         ],
       ),
     );

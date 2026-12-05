@@ -24,17 +24,6 @@ class CustomTextFormField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.whiteColor,
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.blackColor,
-            blurRadius: 0,
-            offset: Offset(0, 3), // changes position of shadow
-          ),
-        ],
-      ),
       child: TextFormField(
         maxLines: maxLines ?? 1,
         controller: controller,
@@ -44,25 +33,21 @@ class CustomTextFormField extends StatelessWidget {
         decoration: InputDecoration(
           alignLabelWithHint: true,
           hintText: hintText,
-          hintStyle: TextStyle(color: AppColors.greyColor),
           labelText: label,
-          labelStyle: TextStyle(color: AppColors.blackColor),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(
-              width: 1,
-            ),
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(width: 1),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFFD1D9E3)),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(
-              width: 1,
-              color: AppColors.primaryColor,
-            ),
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(width: 1, color: AppColors.primaryColor),
           ),
           contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           filled: true,
-          fillColor: AppColors.whiteColor,
         ),
       ),
     );

@@ -1,138 +1,137 @@
+import '../../../widgets/project_team.dart';
+
 import 'package:_3q_workflow/models/project_model.dart';
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/services/task_service.dart';
+import 'package:_3q_workflow/provider/home_data_provider.dart';
 import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
+import 'package:_3q_workflow/widgets/user_avatar.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:percent_indicator/percent_indicator.dart';
 import 'package:intl/intl.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 class ProjectDetailPage extends StatefulWidget {
-  final ProjectModel projectModel;
-  final TaskModel? taskModel;
+  const ProjectDetailPage({super.key, required this.projectId});
 
-  const ProjectDetailPage({
-    super.key,
-    required this.projectModel,
-    this.taskModel,
-  });
+  final String projectId;
 
   @override
   State<ProjectDetailPage> createState() => _ProjectDetailPageState();
 }
 
 class _ProjectDetailPageState extends State<ProjectDetailPage> {
-  final TaskService _taskService = TaskService();
+  late final TaskService _taskService = TaskService();
   final DateFormat _dateFormat = DateFormat('MMM dd, yyyy');
 
   @override
   Widget build(BuildContext context) {
+    final data = context.watch<HomeDataProvider>();
+    final project = data.projects
+        .where((project) => project.id == widget.projectId)
+        .firstOrNull;
+    final tasks = data.tasksFor(widget.projectId);
+    final error = data.projectsError;
+
     return Scaffold(
-      backgroundColor: AppColors.whiteColor,
       appBar: AppBar(
-        backgroundColor: AppColors.whiteColor,
-        foregroundColor: AppColors.blackColor,
-        surfaceTintColor: AppColors.whiteColor,
+        leading: context.canPop()
+            ? null
+            : BackButton(onPressed: () => context.go('/ongoing')),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
+      body: error != null
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Unable to load project: $error'),
+                  TextButton(onPressed: data.retry, child: const Text('Retry')),
+                ],
+              ),
+            )
+          : data.projectsLoading
+          ? const Center(child: CircularProgressIndicator())
+          : project == null
+          ? const Center(child: Text('This project could not be found.'))
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Project Header Section
+                  _buildProjectHeader(project, tasks),
+                  const SizedBox(height: 24),
+
+                  // Project Description
+                  Text('Description', style: AppTextStyle.headline3),
+                  const SizedBox(height: 5),
+                  Text(
+                    project.projectDescription,
+                    style: AppTextStyle.bodyText2,
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Project Timeline
+                  _buildProjectTimeline(project),
+                  const SizedBox(height: 24),
+
+                  Text('Assigned team', style: AppTextStyle.headline3),
+                  const SizedBox(height: 8),
+                  ProjectTeam(tasks: tasks),
+                  const SizedBox(height: 24),
+
+                  // Tasks Section
+                  Text('Tasks', style: AppTextStyle.headline3),
+                  const SizedBox(height: 8),
+                  _buildTasksList(data, tasks),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildProjectHeader(ProjectModel project, List<TaskModel> tasks) {
+    final completed = tasks.where((task) => task.status == 'Completed').length;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Project Header Section
-            _buildProjectHeader(),
-            const SizedBox(height: 24),
+            Text(project.projectName, style: AppTextStyle.headline2),
 
-            // Project Description
-            Text('Description', style: AppTextStyle.headline3),
-            const SizedBox(height: 5),
-            Text(
-              widget.projectModel.projectDescription,
-              style: AppTextStyle.bodyText2,
-            ),
-            const SizedBox(height: 24),
-
-            // Project Timeline
-            _buildProjectTimeline(),
-            const SizedBox(height: 24),
-
-            // Tasks Section
-            Text('Tasks', style: AppTextStyle.headline3),
+            if (project.createdByName.trim().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Created by ${project.createdByName.trim()}',
+                style: AppTextStyle.bodyText2,
+              ),
+            ],
             const SizedBox(height: 8),
-            _buildTasksList(),
+            Text('$completed of ${tasks.length} tasks complete'),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: tasks.isEmpty ? 0 : completed / tasks.length,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(8),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildProjectHeader() {
-    return StreamBuilder<List<TaskModel>>(
-      stream: _taskService.getTasksForProject(widget.projectModel.id!),
-      builder: (context, snapshot) {
-        if (snapshot.hasError)
-          return Text('Unable to load tasks: ${snapshot.error}');
-        if (!snapshot.hasData) {
-          return const CircularProgressIndicator();
-        }
-
-        final tasks = snapshot.data!;
-        final completedTasks = tasks
-            .where((task) => task.status == 'Completed')
-            .length;
-        final ongoingTasks = tasks
-            .where((task) => task.status == 'Ongoing')
-            .length;
-
-        // Calculate progress (ongoing tasks count as 50% complete)
-        final percent = tasks.isEmpty
-            ? 0.0
-            : (completedTasks + (ongoingTasks * 0.5)) / tasks.length;
-
-        return Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.projectModel.projectName.toUpperCase(),
-                    style: AppTextStyle.headline2,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${tasks.length} tasks • $completedTasks completed • $ongoingTasks ongoing',
-                    style: AppTextStyle.bodyText1,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            CircularPercentIndicator(
-              radius: 40.0,
-              lineWidth: 8.0,
-              percent: percent,
-              center: Text(
-                '${(percent * 100).toInt()}%',
-                style: AppTextStyle.headline3,
-              ),
-              progressColor: AppColors.primaryColor,
-              backgroundColor: AppColors.onlineColor,
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildProjectTimeline() {
+  Widget _buildProjectTimeline(ProjectModel project) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Project Timeline', style: AppTextStyle.headline3),
         const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          spacing: 24,
+          runSpacing: 12,
           children: [
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -144,13 +143,13 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                   ),
                 ),
                 Text(
-                  _dateFormat.format(widget.projectModel.createdAt),
+                  _dateFormat.format(project.createdAt),
                   style: AppTextStyle.bodyText2,
                 ),
               ],
             ),
             Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Last Updated',
@@ -159,7 +158,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                   ),
                 ),
                 Text(
-                  _dateFormat.format(widget.projectModel.updatedAt),
+                  _dateFormat.format(project.updatedAt),
                   style: AppTextStyle.bodyText2,
                 ),
               ],
@@ -170,137 +169,111 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     );
   }
 
-  Widget _buildTasksList() {
-    return StreamBuilder<List<TaskModel>>(
-      stream: _taskService.getTasksForProject(widget.projectModel.id!),
-      builder: (context, snapshot) {
-        if (snapshot.hasError)
-          return Text('Unable to load tasks: ${snapshot.error}');
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
+  Widget _buildTasksList(HomeDataProvider data, List<TaskModel> tasks) {
+    if (tasks.isEmpty) {
+      return Column(
+        children: [
+          const SizedBox(height: 20),
+          Icon(
+            Icons.task,
+            size: 60,
+            color: AppColors.greyColor.withValues(alpha: 0.3),
+          ),
+          const SizedBox(height: 10),
+          Text('No tasks yet', style: AppTextStyle.bodyText1),
+          const SizedBox(height: 5),
+        ],
+      );
+    }
 
-        final tasks = snapshot.data!;
-        if (tasks.isEmpty) {
-          return Column(
-            children: [
-              const SizedBox(height: 20),
-              Icon(
-                Icons.task,
-                size: 60,
-                color: AppColors.greyColor.withValues(alpha: 0.3),
-              ),
-              const SizedBox(height: 10),
-              Text('No tasks yet', style: AppTextStyle.bodyText1),
-              const SizedBox(height: 5),
-              Text(
-                'Add your first task by clicking the + button',
-                style: AppTextStyle.bodyText2.copyWith(
-                  color: AppColors.greyColor,
-                ),
-              ),
-            ],
-          );
-        }
-
-        return Column(
-          children: tasks.map((task) {
-            return GestureDetector(
-              onTap: () => _showTaskDialog(task),
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  color: AppColors.whiteColor,
-                  border: Border.all(width: 1, color: AppColors.blackColor),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.blackColor,
-                      blurRadius: 0,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: tasks.map((task) {
+        final assignee = data.userById(task.assignedUserId);
+        final assigneeName = assignee?.name ?? task.assignedUserName;
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _showTaskDialog(task),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Task title and status
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      // Task title and status
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              task.title,
-                              style: AppTextStyle.headline3.copyWith(
-                                decoration: task.status == 'Completed'
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                              ),
-                            ),
-                          ),
-                          Chip(
-                            label: Text(
-                              task.status,
-                              style: AppTextStyle.bodyText2.copyWith(
-                                color: AppColors.whiteColor,
-                              ),
-                            ),
-                            backgroundColor: _getStatusColor(task.status),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Task dates
                       Text(
-                        '${_dateFormat.format(task.startDate)} - ${_dateFormat.format(task.endDate)}',
-                        style: AppTextStyle.bodyText2,
-                      ),
-
-                      // Assigned user (if available)
-                      if (task.assignedUserName != null) ...[
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            if (task.assignedUserImage?.isNotEmpty ?? false)
-                              CircleAvatar(
-                                radius: 16,
-                                backgroundImage: NetworkImage(
-                                  task.assignedUserImage!,
-                                ),
-                              ),
-                            if (task.assignedUserImage?.isNotEmpty ?? false)
-                              const SizedBox(width: 8),
-                            Text(
-                              'Assigned to: ${task.assignedUserName}',
-                              style: AppTextStyle.bodyText2.copyWith(
-                                color: AppColors.greyColor,
-                              ),
-                            ),
-                          ],
+                        task.title,
+                        style: AppTextStyle.headline3.copyWith(
+                          decoration: task.status == 'Completed'
+                              ? TextDecoration.lineThrough
+                              : null,
                         ),
-                      ],
+                      ),
+                      Chip(
+                        label: Text(
+                          task.status,
+                          style: AppTextStyle.bodyText2.copyWith(
+                            color: AppColors.whiteColor,
+                          ),
+                        ),
+                        backgroundColor: _getStatusColor(task.status),
+                      ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 8),
+
+                  // Task dates
+                  Text(
+                    '${_dateFormat.format(task.startDate)} - ${_dateFormat.format(task.endDate)}',
+                    style: AppTextStyle.bodyText2,
+                  ),
+
+                  // Assigned user (if available)
+                  if (assigneeName != null) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        UserAvatar(
+                          userId: task.assignedUserId,
+                          name: assigneeName,
+                          firstName: assignee?.firstName,
+                          lastName: assignee?.lastName,
+                          radius: 16,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Assigned to: $assigneeName',
+                            style: AppTextStyle.bodyText2.copyWith(
+                              color: AppColors.greyColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
               ),
-            );
-          }).toList(),
+            ),
+          ),
         );
-      },
+      }).toList(),
     );
   }
 
   Color _getStatusColor(String status) {
     switch (status) {
       case 'Completed':
-        return Colors.green;
+        return const Color(0xFF257449);
       case 'Ongoing':
-        return Colors.orange;
+        return const Color(0xFF8B540E);
       default:
-        return AppColors.primaryColor;
+        return const Color(0xFF505D6C);
     }
   }
 
@@ -311,13 +284,28 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     TaskModel task,
     String status,
   ) async {
-    if (_updatingTask) return;
+    final session = context.read<HomeDataProvider>();
+    final project = session.projects
+        .where((item) => item.id == widget.projectId)
+        .firstOrNull;
+    if (_updatingTask ||
+        project == null ||
+        !session.canUpdateTask(project, task))
+      return;
     _updatingTask = true;
     try {
       await _taskService.updateTaskStatus(
-        projectId: widget.projectModel.id!,
+        projectId: widget.projectId,
         taskId: task.id!,
         status: status,
+        updateProject: session.canManageProject(project),
+        dailyWorkFor:
+            !session.isOwner &&
+                session.workspace != null &&
+                session.userId != null &&
+                task.assignedUserId == session.userId
+            ? (uid: session.userId!, projectName: project.projectName)
+            : null,
       );
       if (dialogContext.mounted) Navigator.pop(dialogContext);
     } catch (error) {
@@ -331,10 +319,16 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
   }
 
   void _showTaskDialog(TaskModel task) {
+    final session = context.read<HomeDataProvider>();
+    final project = session.projects
+        .where((item) => item.id == widget.projectId)
+        .firstOrNull;
+    final canUpdate = project != null && session.canUpdateTask(project, task);
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
+          scrollable: true,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -357,7 +351,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                     const Text("Task is completed"),
                   ],
                 )
-              else ...[
+              else if (canUpdate) ...[
                 if (task.status != 'Ongoing')
                   ElevatedButton.icon(
                     icon: const Icon(

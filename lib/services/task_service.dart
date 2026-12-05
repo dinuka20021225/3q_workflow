@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/task_model.dart';
+import 'daily_work_service.dart';
 import '../widgets/helper_function.dart';
 
 class TaskService {
@@ -17,6 +18,7 @@ class TaskService {
     TaskModel? task,
     String? status,
     bool delete = false,
+    ({String uid, String projectName})? dailyWorkFor,
   }) async {
     if (projectId.isEmpty) throw ArgumentError('A project is required.');
     if (taskId != null && taskId.isEmpty)
@@ -26,20 +28,23 @@ class TaskService {
     return _firestore.runTransaction((transaction) async {
       final parent = await transaction.get(project);
       if (!parent.exists) throw StateError('This project no longer exists.');
-      final snapshot = await project.collection('tasks').get();
-      final tasks = <TaskModel>[];
-      Map<String, dynamic>? previous;
-      for (final doc in snapshot.docs) {
-        final current = await transaction.get(doc.reference);
-        if (!current.exists) continue;
-        if (doc.id == taskRef.id) {
-          previous = current.data();
-        } else {
-          tasks.add(TaskModel.fromJson({...current.data()!, 'id': doc.id}));
-        }
-      }
+      // The parent version protects the sibling snapshot from concurrent task
+      // writes through this service. Read the edited document in the transaction.
+      final snapshot = await project
+          .collection('tasks')
+          .get(const GetOptions(source: Source.server));
+      final tasks = snapshot.docs
+          .where((doc) => doc.id != taskRef.id)
+          .map(TaskModel.fromFirestore)
+          .toList();
+      final previous = taskId == null
+          ? null
+          : (await transaction.get(taskRef)).data();
       if (taskId != null && previous == null) {
         throw StateError('This task no longer exists.');
+      }
+      if (status == 'Completed') {
+        await _logOwnCompletion(transaction, previous, dailyWorkFor);
       }
       if (delete) {
         transaction.delete(taskRef);
@@ -52,6 +57,8 @@ class TaskService {
         data['actualEndDate'] = nextStatus == 'Completed'
             ? data['actualEndDate'] ?? Timestamp.now()
             : null;
+        final departmentId = parent.data()?['departmentId'];
+        if (departmentId != null) data['departmentId'] = departmentId;
         data['lastUpdated'] = FieldValue.serverTimestamp();
         tasks.add(TaskModel.fromJson({...data, 'id': taskRef.id}));
         transaction.set(taskRef, data);
@@ -88,11 +95,64 @@ class TaskService {
     required String projectId,
     required String taskId,
     required String status,
+    bool updateProject = true,
+    ({String uid, String projectName})? dailyWorkFor,
   }) async {
     if (!const ['Not Started', 'Ongoing', 'Completed'].contains(status)) {
       throw ArgumentError.value(status, 'status', 'Invalid task status');
     }
-    await _writeTask(projectId, taskId: taskId, status: status);
+    if (updateProject) {
+      await _writeTask(
+        projectId,
+        taskId: taskId,
+        status: status,
+        dailyWorkFor: dailyWorkFor,
+      );
+      return;
+    }
+    final ref = _firestore
+        .collection('projects')
+        .doc(projectId)
+        .collection('tasks')
+        .doc(taskId);
+    final update = {
+      'status': status,
+      'actualEndDate': status == 'Completed'
+          ? FieldValue.serverTimestamp()
+          : null,
+      'lastUpdated': FieldValue.serverTimestamp(),
+    };
+    if (status == 'Completed' && dailyWorkFor != null) {
+      await _firestore.runTransaction((transaction) async {
+        final previous = (await transaction.get(ref)).data();
+        await _logOwnCompletion(transaction, previous, dailyWorkFor);
+        transaction.update(ref, update);
+      });
+    } else {
+      await ref.update(update);
+    }
+  }
+
+  Future<void> _logOwnCompletion(
+    Transaction transaction,
+    Map<String, dynamic>? task,
+    ({String uid, String projectName})? person,
+  ) async {
+    if (person == null ||
+        task == null ||
+        task['assignedUserId'] != person.uid ||
+        task['status'] == 'Completed' ||
+        task['departmentId'] is! String)
+      return;
+    await DailyWorkService(_firestore).logCompletion(
+      transaction,
+      uid: person.uid,
+      departmentId: task['departmentId'] as String,
+      label: DailyWorkService.taskLabel(
+        person.projectName,
+        task['title'] as String? ?? '',
+      ),
+    );
   }
 
   Future<void> completeTask(String projectId, String taskId) =>
@@ -101,16 +161,6 @@ class TaskService {
         taskId: taskId,
         status: 'Completed',
       );
-
-  Stream<List<TaskModel>> getTasksForProject(String projectId) => _firestore
-      .collection('projects')
-      .doc(projectId)
-      .collection('tasks')
-      .snapshots()
-      .map(_mapSnapshotToTasks);
-
-  Future<List<TaskModel>> getAllTasks() async =>
-      _mapSnapshotToTasks(await _firestore.collectionGroup('tasks').get());
 
   Future<List<TaskModel>> getTasksOnce(String projectId) async =>
       _mapSnapshotToTasks(
@@ -121,20 +171,28 @@ class TaskService {
             .get(),
       );
 
-  Future<List<TaskModel>> getTasksAssignedToUserInProject(
-    String projectId,
-    String userId,
-  ) async => _mapSnapshotToTasks(
-    await _firestore
-        .collection('projects')
-        .doc(projectId)
-        .collection('tasks')
-        .where('assignedUserId', isEqualTo: userId)
-        .get(),
+  Stream<Map<String, List<TaskModel>>> getTasksByProjectStream() =>
+      _watchTasks(_firestore.collectionGroup('tasks'));
+
+  Stream<Map<String, List<TaskModel>>> getTasksByProjectStreamForDepartment(
+    String id,
+  ) => _watchTasks(
+    _firestore.collectionGroup('tasks').where('departmentId', isEqualTo: id),
   );
 
-  Stream<List<TaskModel>> getTasksStream() =>
-      _firestore.collectionGroup('tasks').snapshots().map(_mapSnapshotToTasks);
+  Stream<Map<String, List<TaskModel>>> _watchTasks(
+    Query<Map<String, dynamic>> query,
+  ) => query.snapshots().map((snapshot) {
+    final tasksByProject = <String, List<TaskModel>>{};
+    for (final doc in snapshot.docs) {
+      final project = doc.reference.parent.parent;
+      if (project == null || project.parent.path != 'projects') continue;
+      (tasksByProject[project.id] ??= []).add(TaskModel.fromFirestore(doc));
+    }
+    return tasksByProject.map(
+      (projectId, tasks) => MapEntry(projectId, List.unmodifiable(tasks)),
+    );
+  });
 
   List<TaskModel> _mapSnapshotToTasks(
     QuerySnapshot<Map<String, dynamic>> snapshot,

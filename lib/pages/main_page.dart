@@ -1,86 +1,129 @@
-// main_page.dart
-import 'package:_3q_workflow/constants/app_colors.dart';
-import 'package:_3q_workflow/pages/navigation_pages/create_project_page.dart';
-import 'package:_3q_workflow/pages/navigation_pages/finished_project_page.dart';
-import 'package:_3q_workflow/pages/navigation_pages/home_page.dart';
-import 'package:_3q_workflow/pages/navigation_pages/ongoing_project_page.dart';
-import 'package:_3q_workflow/pages/navigation_pages/users_page.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:provider/provider.dart';
 
-class MainPage extends StatefulWidget {
-  final int initialIndex;
-  const MainPage({
-    super.key,
-    this.initialIndex = 0,
-  });
+import '../provider/home_data_provider.dart';
+import 'navigation_pages/home_page.dart';
 
-  @override
-  State<MainPage> createState() => MainPageState();
-}
+class MainPage extends StatelessWidget {
+  const MainPage({super.key, required this.navigationShell});
 
-class MainPageState extends State<MainPage> {
-  late int _currentIndex;
+  final StatefulNavigationShell navigationShell;
 
-  @override
-  void initState() {
-    super.initState();
-    _currentIndex = widget.initialIndex;
-  }
-
-  void changeTab(int index) {
-    setState(() {
-      _currentIndex = index;
-    });
-  }
-
-  final List<Widget> _pages = const [
-    HomePage(),
-    OngoingProjectPage(),
-    CreateProjectPage(),
-    FinishedProjectPage(),
-    UsersPage(),
+  static const _destinations = [
+    (
+      label: 'Home',
+      icon: Icons.space_dashboard_outlined,
+      selected: Icons.space_dashboard_rounded,
+    ),
+    (
+      label: 'Projects',
+      icon: Icons.folder_outlined,
+      selected: Icons.folder_rounded,
+    ),
+    (
+      label: 'Create',
+      icon: Icons.add_circle_outline,
+      selected: Icons.add_circle_rounded,
+    ),
+    (label: 'Today', icon: Icons.today_outlined, selected: Icons.today_rounded),
+    (
+      label: 'People',
+      icon: Icons.groups_outlined,
+      selected: Icons.groups_rounded,
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
+    final session = context.watch<HomeDataProvider>();
+    if (session.workspace != null &&
+        !session.isOwner &&
+        session.departmentId == null &&
+        !session.isUnassigned) {
+      return const HomePage();
+    }
+    final selected = switch (navigationShell.currentIndex) {
+      3 => 1,
+      5 => 3,
+      final index => index,
+    };
+    void navigate(int index) =>
+        navigationShell.goBranch(index == 3 ? 5 : index);
+    final colors = Theme.of(context).colorScheme;
+    final wide = MediaQuery.sizeOf(context).width >= 1020;
+    final content = Column(
+      children: [
+        Expanded(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1100),
+              child: navigationShell,
+            ),
+          ),
+        ),
+        if (session.isUnassigned)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Text(
+              'Department assignment pending',
+              textAlign: TextAlign.center,
+            ),
+          ),
+      ],
+    );
     return Scaffold(
-      body: _pages[_currentIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: AppColors.whiteColor,
-        elevation: 8,
-        selectedItemColor: AppColors.blackColor,
-        unselectedItemColor: AppColors.greyColor,
-        selectedFontSize: 17,
-        unselectedFontSize: 11,
-        iconSize: 20,
-        showUnselectedLabels: false,
-        currentIndex: _currentIndex,
-        onTap: (value) => setState(() => _currentIndex = value),
-        items: const [
-          BottomNavigationBarItem(
-            icon: FaIcon(FontAwesomeIcons.houseChimney),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: FaIcon(FontAwesomeIcons.listCheck),
-            label: 'Ongoing',
-          ),
-          BottomNavigationBarItem(
-            icon: FaIcon(FontAwesomeIcons.plus, size: 36),
-            label: 'Create',
-          ),
-          BottomNavigationBarItem(
-            icon: FaIcon(FontAwesomeIcons.circleCheck),
-            label: 'Finished',
-          ),
-          BottomNavigationBarItem(
-            icon: FaIcon(FontAwesomeIcons.users),
-            label: 'Users',
-          ),
-        ],
-      ),
+      body: wide
+          ? Row(
+              children: [
+                NavigationRail(
+                  extended: true,
+                  minExtendedWidth: 176,
+                  selectedIndex: selected,
+                  onDestinationSelected: navigate,
+                  indicatorColor: colors.secondaryContainer,
+                  destinations: [
+                    for (final item in _destinations)
+                      NavigationRailDestination(
+                        icon: Icon(item.icon),
+                        selectedIcon: Icon(
+                          item.selected,
+                          color: colors.primary,
+                        ),
+                        label: Text(item.label),
+                      ),
+                  ],
+                ),
+                VerticalDivider(width: 1, color: colors.outlineVariant),
+                Expanded(child: content),
+              ],
+            )
+          : content,
+      bottomNavigationBar: wide
+          ? null
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
+              ),
+              child: NavigationBar(
+                height: 70,
+                surfaceTintColor: Colors.transparent,
+                indicatorColor: colors.secondaryContainer,
+                animationDuration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                selectedIndex: selected,
+                onDestinationSelected: navigate,
+                destinations: [
+                  for (final item in _destinations)
+                    NavigationDestination(
+                      icon: Icon(item.icon, color: colors.onSurfaceVariant),
+                      selectedIcon: Icon(item.selected, color: colors.primary),
+                      label: item.label,
+                    ),
+                ],
+              ),
+            ),
     );
   }
 }

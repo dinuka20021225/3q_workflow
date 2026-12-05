@@ -10,7 +10,6 @@ class TaskModel {
   final String status;
   final String? assignedUserId;
   final String? assignedUserName;
-  final String? assignedUserImage;
   final DateTime? actualEndDate;
 
   TaskModel({
@@ -21,7 +20,6 @@ class TaskModel {
     this.status = 'Not Started',
     this.assignedUserId,
     this.assignedUserName,
-    this.assignedUserImage,
     this.actualEndDate,
   });
 
@@ -45,7 +43,7 @@ class TaskModel {
       'status': normalizeStatus(status),
       'assignedUserId': assignedUserId,
       'assignedUserName': assignedUserName,
-      'assignedUserImage': assignedUserImage,
+      'assignedUserImage': null,
       'actualEndDate': actualEndDate,
     };
   }
@@ -59,7 +57,6 @@ class TaskModel {
       status: normalizeStatus(json['status'] as String?),
       assignedUserId: json['assignedUserId'],
       assignedUserName: json['assignedUserName'],
-      assignedUserImage: json['assignedUserImage'],
       actualEndDate: dateValue(json['actualEndDate']),
     );
   }

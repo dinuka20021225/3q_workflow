@@ -4,12 +4,14 @@ import 'package:_3q_workflow/models/project_model.dart';
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/pages/navigation_pages/create_project_nested_pages/add_task_page.dart';
 import 'package:_3q_workflow/pages/navigation_pages/create_project_nested_pages/edit_task_page.dart';
-import 'package:_3q_workflow/services/auth_service.dart';
+import 'package:_3q_workflow/provider/home_data_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:_3q_workflow/services/project_service.dart';
 import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 import 'package:_3q_workflow/widgets/function.dart';
 import 'package:_3q_workflow/widgets/small_button.dart';
+import 'package:_3q_workflow/widgets/user_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -20,15 +22,24 @@ class CreateProjectTab extends StatefulWidget {
   State<CreateProjectTab> createState() => _CreateProjectTabState();
 }
 
-class _CreateProjectTabState extends State<CreateProjectTab> {
+class _CreateProjectTabState extends State<CreateProjectTab>
+    with AutomaticKeepAliveClientMixin<CreateProjectTab> {
+  @override
+  bool get wantKeepAlive => true;
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _projectNameController = TextEditingController();
   final TextEditingController _projectDescriptionController =
       TextEditingController();
-  final ProjectService _projectService = ProjectService();
-  final AuthService _authService = AuthService();
+  late final ProjectService _projectService = ProjectService();
   List<TaskModel> _tasks = [];
   bool _isLoading = false;
+  String? _selectedDepartment;
+  late final _departments = context
+      .read<HomeDataProvider>()
+      .workspace!
+      .departments
+      .orderBy('name')
+      .snapshots();
 
   Future<void> _createProject() async {
     if (_isLoading) return;
@@ -41,8 +52,9 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
       setState(() => _isLoading = true);
 
       try {
-        final userModel = await _authService.getCurrentUserModel();
-        if (userModel == null) {
+        final data = context.read<HomeDataProvider>();
+        final userModel = data.user;
+        if (userModel == null || !data.isAdmin) {
           throw Exception('User not found');
         }
 
@@ -53,10 +65,17 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
           createdByName: userModel.name,
         );
 
+        final department = data.isOwner
+            ? _selectedDepartment
+            : data.departmentId;
+        if (data.workspace != null && department == null) {
+          throw StateError('Choose a department.');
+        }
         await _projectService.createProjectWithTasks(
           project,
           userModel,
           List.of(_tasks),
+          departmentId: department,
         );
 
         if (mounted) {
@@ -93,6 +112,9 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final data = context.watch<HomeDataProvider>();
+    final departmentId = data.isOwner ? _selectedDepartment : data.departmentId;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(15),
@@ -101,11 +123,36 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                "Create a new project by filling out the details below.",
-                style: AppTextStyle.bodyText1,
-              ),
-              const SizedBox(height: 20),
+              if (data.isOwner)
+                StreamBuilder(
+                  stream: _departments,
+                  builder: (context, snapshot) {
+                    final docs = (snapshot.data?.docs ?? []).where(
+                      (doc) => doc.data()['archived'] != true,
+                    );
+                    return DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Department',
+                      ),
+                      items: [
+                        for (final dept in docs)
+                          DropdownMenuItem(
+                            value: dept.id,
+                            child: Text(
+                              dept.data()['name'] as String,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: _tasks.isNotEmpty
+                          ? null
+                          : (id) => setState(() => _selectedDepartment = id),
+                      validator: (id) =>
+                          id == null ? 'Choose a department' : null,
+                    );
+                  },
+                ),
               CustomTextFormField(
                 controller: _projectNameController,
                 label: "Project Name",
@@ -135,18 +182,27 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                 keyboardType: TextInputType.text,
               ),
               const SizedBox(height: 20),
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text("Tasks", style: AppTextStyle.headline2),
-                  const Spacer(),
                   SmallButton(
                     text: "Add Task",
                     onPressed: () async {
+                      if (data.workspace != null && departmentId == null) {
+                        UtilsFunctions().showSnackBar(
+                          context,
+                          'Choose a department before adding a task.',
+                        );
+                        return;
+                      }
                       final result = await Navigator.push<TaskModel>(
                         context,
                         MaterialPageRoute(
                           builder: (context) =>
-                              const AddTaskPage(projectId: ''),
+                              AddTaskPage(departmentId: departmentId),
                         ),
                       );
 
@@ -179,13 +235,16 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                       itemCount: _tasks.length,
                       itemBuilder: (context, index) {
                         final task = _tasks[index];
+                        final assignee = data.userById(task.assignedUserId);
                         return GestureDetector(
                           onTap: () async {
                             final updatedTask = await Navigator.push<TaskModel>(
                               context,
                               MaterialPageRoute(
-                                builder: (context) =>
-                                    EditTaskPage(task: task, projectId: ''),
+                                builder: (context) => EditTaskPage(
+                                  task: task,
+                                  departmentId: departmentId,
+                                ),
                               ),
                             );
 
@@ -197,7 +256,7 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                             margin: const EdgeInsets.only(bottom: 10),
                             padding: const EdgeInsets.all(15),
                             decoration: BoxDecoration(
-                              color: AppColors.whiteColor,
+                              color: Theme.of(context).colorScheme.surface,
                               borderRadius: BorderRadius.circular(10),
                               boxShadow: [
                                 BoxShadow(
@@ -212,23 +271,24 @@ class _CreateProjectTabState extends State<CreateProjectTab> {
                               children: [
                                 Row(
                                   children: [
-                                    if (task.assignedUserImage?.isNotEmpty ??
-                                        false)
-                                      CircleAvatar(
-                                        radius: 15,
-                                        backgroundImage: NetworkImage(
-                                          task.assignedUserImage!,
-                                        ),
-                                      )
-                                    else
-                                      const CircleAvatar(
-                                        radius: 15,
-                                        child: Icon(Icons.person, size: 15),
-                                      ),
+                                    UserAvatar(
+                                      userId: task.assignedUserId,
+                                      name:
+                                          assignee?.name ??
+                                          task.assignedUserName ??
+                                          '',
+                                      firstName: assignee?.firstName,
+                                      lastName: assignee?.lastName,
+                                      radius: 15,
+                                    ),
                                     const SizedBox(width: 10),
-                                    Text(
-                                      task.assignedUserName ?? 'Unassigned',
-                                      style: AppTextStyle.bodyText2,
+                                    Expanded(
+                                      child: Text(
+                                        assignee?.name ??
+                                            task.assignedUserName ??
+                                            'Unassigned',
+                                        style: AppTextStyle.bodyText2,
+                                      ),
                                     ),
                                   ],
                                 ),

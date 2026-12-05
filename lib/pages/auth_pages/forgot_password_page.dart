@@ -1,3 +1,5 @@
+import 'package:_3q_workflow/widgets/appearance_button.dart';
+
 import '../../models/input_validation.dart';
 
 import 'package:_3q_workflow/services/auth_service.dart';
@@ -76,9 +78,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        actions: const [AppearanceButton()],
         title: const Text('Forgot Password'),
       ),
       body: SafeArea(

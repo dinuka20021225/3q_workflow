@@ -29,14 +29,6 @@ class NoteService {
         );
   }
 
-  Future<void> updateNote(String noteId, NoteModel note) async {
-    try {
-      await _firestore.collection('notes').doc(noteId).update(note.toMap());
-    } catch (e) {
-      throw Exception('Failed to update note: $e');
-    }
-  }
-
   Future<void> deleteNote(String noteId) async {
     try {
       await _firestore.collection('notes').doc(noteId).delete();

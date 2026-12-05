@@ -1,18 +1,15 @@
-import '../../models/input_validation.dart';
+import 'package:_3q_workflow/widgets/appearance_button.dart';
 
-import 'dart:io';
+import '../../models/input_validation.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/services/auth_service.dart';
+import 'package:_3q_workflow/routers/route_paths.dart';
 import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
-import 'package:svg_flutter/svg.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -25,38 +22,33 @@ class _SignupPageState extends State<SignupPage> {
   final _formKey = GlobalKey<FormState>();
   bool _isLoading = false;
 
-  final _nameController = TextEditingController();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _reEmailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _rePasswordController = TextEditingController();
 
-  final ImagePicker _picker = ImagePicker();
-  File? _profileImage;
-
-  Future<void> _pickImage() async {
-    final pickedFile = await _picker.pickImage(source: ImageSource.gallery);
-    if (pickedFile != null && mounted) {
-      setState(() => _profileImage = File(pickedFile.path));
-    }
-  }
-
   Future<void> _signUp() async {
     if (_isLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final router = GoRouter.maybeOf(context);
+    final uri = router?.routeInformationProvider.value.uri;
+    final destination = uri == null ? null : authDestination(uri);
     setState(() => _isLoading = true);
 
     try {
       await AuthService().createUserWithEmailAndPassword(
         email: _emailController.text.trim(),
         password: _passwordController.text,
-        name: _nameController.text.trim(),
-        profileImage: _profileImage,
+        firstName: _firstNameController.text,
+        lastName: _lastNameController.text,
       );
 
-      // Navigate to home page and fetch fresh data
       if (!mounted) return;
-      GoRouter.of(context).go('/main');
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        router?.go(destination ?? '/main');
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -68,7 +60,8 @@ class _SignupPageState extends State<SignupPage> {
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
     _emailController.dispose();
     _reEmailController.dispose();
     _passwordController.dispose();
@@ -79,75 +72,48 @@ class _SignupPageState extends State<SignupPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.whiteColor,
+      appBar: AppBar(actions: const [AppearanceButton()]),
       body: Stack(
         children: [
           SafeArea(
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.symmetric(
+                  vertical: 24,
+                  horizontal: ((MediaQuery.sizeOf(context).width - 440) / 2)
+                      .clamp(20, double.infinity),
+                ),
                 child: Form(
                   key: _formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        "Create Your Account",
-                        style: AppTextStyle.headline2,
-                      ),
+                      Text("Create account", style: AppTextStyle.headline2),
                       const SizedBox(height: 5),
-                      const Text("Sign up to start organizing your workflow"),
-                      const SizedBox(height: 30),
-                      Center(
-                        child: Stack(
-                          children: [
-                            CircleAvatar(
-                              radius: 65,
-                              backgroundColor: AppColors.greyColor.withValues(
-                                alpha: 0.2,
-                              ),
-                              backgroundImage: _profileImage != null
-                                  ? FileImage(_profileImage!)
-                                  : null,
-                              child: _profileImage == null
-                                  ? SvgPicture.asset(
-                                      "lib/assets/user-regular-full.svg",
-                                      width: 45,
-                                      colorFilter: const ColorFilter.mode(
-                                        AppColors.darkPrimaryColor,
-                                        BlendMode.srcIn,
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              right: 2,
-                              child: IconButton(
-                                icon: CircleAvatar(
-                                  backgroundColor: AppColors.blackColor,
-                                  child: const FaIcon(
-                                    FontAwesomeIcons.camera,
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
-                                ),
-                                onPressed: _pickImage,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 20),
+
+                      const SizedBox(height: 24),
                       CustomTextFormField(
-                        label: "Name",
+                        label: "First name",
                         hintText: "ex: Nimal",
-                        controller: _nameController,
-                        validator: (value) => value == null || value.isEmpty
-                            ? "Please enter your name"
+                        controller: _firstNameController,
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? "Please enter your first name"
                             : null,
                         obscureText: false,
-                        keyboardType: TextInputType.text,
+                        keyboardType: TextInputType.name,
+                      ),
+                      const SizedBox(height: 10),
+                      CustomTextFormField(
+                        label: "Last name",
+                        hintText: "ex: Perera",
+                        controller: _lastNameController,
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? "Please enter your last name"
+                            : null,
+                        obscureText: false,
+                        keyboardType: TextInputType.name,
                       ),
                       const SizedBox(height: 10),
                       CustomTextFormField(
@@ -174,7 +140,7 @@ class _SignupPageState extends State<SignupPage> {
                       const SizedBox(height: 10),
                       CustomTextFormField(
                         label: "Password",
-                        hintText: "ex: 3QWorkflow@123",
+                        hintText: "Enter your password",
                         controller: _passwordController,
                         obscureText: true,
                         validator: (value) {
@@ -204,7 +170,20 @@ class _SignupPageState extends State<SignupPage> {
                       Center(
                         child: CustomTextButton(
                           text: "Already have an account? Sign In",
-                          onPressed: () => GoRouter.of(context).go("/"),
+                          onPressed: () {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go(
+                                authLocation(
+                                  '/signin',
+                                  authDestination(
+                                    GoRouterState.of(context).uri,
+                                  ),
+                                ),
+                              );
+                            }
+                          },
                         ),
                       ),
                     ],

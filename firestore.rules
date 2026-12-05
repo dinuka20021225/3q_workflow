@@ -1,0 +1,167 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function ownership() { return /databases/$(db)/documents/workspace/ownership; }
+    function membership(id) { return /databases/$(db)/documents/memberships/$(id); }
+    function profile(id) { return /databases/$(db)/documents/users/$(id); }
+    function department(id) { return /databases/$(db)/documents/departments/$(id); }
+    function owner() {
+      return signedIn() && exists(ownership()) && get(ownership()).data.ownerUid == uid();
+    }
+    function belongs(id) {
+      return signedIn() && exists(membership(uid())) && get(membership(uid())).data.departmentId == id;
+    }
+    function head(id) {
+      return belongs(id) && get(department(id)).data.headUid == uid();
+    }
+    function active() { return owner() || (signedIn() && exists(membership(uid()))); }
+    function currentHead() { return signedIn() && exists(membership(uid())) && head(get(membership(uid())).data.departmentId); }
+    function openDepartment(id) { return exists(department(id)) && get(department(id)).data.get('archived', false) == false; }
+    function project(id) { return /databases/$(db)/documents/projects/$(id); }
+    function canManage(id) { return owner() || head(id); }
+    function ownerAccount(id) { return get(ownership()).data.ownerUid == id; }
+    function headReleased(id, departmentId) {
+      return getAfter(department(departmentId)).data.headUid != id;
+    }
+    function validAssignee(data) {
+      return data.assignedUserId == null ||
+        get(membership(data.assignedUserId)).data.departmentId == data.departmentId;
+    }
+    function validTaskStatus(data) {
+      return data.status in ['Not Started', 'Ongoing', 'Completed'];
+    }
+
+    match /workspace/ownership {
+      allow get: if signedIn();
+      allow update: if owner() && request.resource.data.keys().hasOnly(['ownerUid']) &&
+        request.resource.data.ownerUid is string && exists(membership(request.resource.data.ownerUid));
+    }
+    match /departments/{id} {
+      allow get: if owner() || belongs(id);
+      allow list: if owner();
+      allow create, update: if owner() &&
+        request.resource.data.keys().hasOnly(['name', 'headUid', 'archived']) &&
+        request.resource.data.name is string && request.resource.data.name.size() > 0 &&
+        (request.resource.data.headUid == null ||
+          (!ownerAccount(request.resource.data.headUid) &&
+            existsAfter(membership(request.resource.data.headUid)) &&
+            getAfter(membership(request.resource.data.headUid)).data.departmentId == id));
+    }
+    match /memberships/{id} {
+      allow get: if (signedIn() && uid() == id) || owner() ||
+        (currentHead() && get(/databases/$(db)/documents/users/$(id)).data.departmentId == null) ||
+        belongs(resource.data.departmentId);
+      allow list: if owner() || belongs(resource.data.departmentId);
+      allow create: if (owner() || !ownerAccount(id)) && request.resource.data.keys().hasOnly(['departmentId']) &&
+        openDepartment(request.resource.data.departmentId) &&
+        canManage(request.resource.data.departmentId) &&
+        get(profile(id)).data.get('departmentId', null) == null &&
+        getAfter(profile(id)).data.departmentId == request.resource.data.departmentId;
+      allow update: if owner() && request.resource.data.keys().hasOnly(['departmentId']) &&
+        openDepartment(request.resource.data.departmentId) &&
+        getAfter(profile(id)).data.departmentId == request.resource.data.departmentId &&
+        (request.resource.data.departmentId == resource.data.departmentId ||
+          headReleased(id, resource.data.departmentId));
+      allow delete: if owner() &&
+        headReleased(id, resource.data.departmentId) &&
+        (!existsAfter(profile(id)) || getAfter(profile(id)).data.departmentId == null);
+    }
+    match /users/{id} {
+      allow get: if owner() || (signedIn() && id == uid()) ||
+        belongs(resource.data.departmentId);
+      allow list: if owner() || belongs(resource.data.departmentId) ||
+        (currentHead() && resource.data.departmentId == null);
+      allow create: if signedIn() && id == uid() &&
+        request.resource.data.get('departmentId', null) == null &&
+        request.resource.data.isAdmin == false &&
+        request.resource.data.email == request.auth.token.email;
+      allow update: if signedIn() && uid() == id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+          ['firstName','lastName','name','updatedAt']
+        );
+      allow update: if signedIn() && uid() == id && request.auth.token.email_verified == true &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email']);
+      allow update: if !exists(membership(id)) && canManage(request.resource.data.departmentId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['departmentId']) &&
+        getAfter(membership(id)).data.departmentId == request.resource.data.departmentId;
+      allow update: if owner() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['departmentId']) &&
+        (request.resource.data.departmentId == null
+          ? !existsAfter(membership(id))
+          : getAfter(membership(id)).data.departmentId == request.resource.data.departmentId);
+      allow delete: if owner() && id != uid() && !existsAfter(membership(id));
+    }
+    match /userDirectory/{id} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && id == uid() &&
+        request.resource.data.keys().hasOnly(['name']) &&
+        request.resource.data.name is string &&
+        request.resource.data.name == getAfter(/databases/$(db)/documents/users/$(id)).data.name;
+      allow delete: if owner() && id != uid() &&
+        !existsAfter(/databases/$(db)/documents/users/$(id));
+    }
+    match /projects/{id} {
+      allow read: if owner() || belongs(resource.data.departmentId);
+      allow create: if canManage(request.resource.data.departmentId) &&
+        openDepartment(request.resource.data.departmentId) &&
+        request.resource.data.createdById == uid();
+      allow delete: if owner() || head(resource.data.departmentId);
+      allow update: if (owner() || head(resource.data.departmentId)) &&
+        request.resource.data.get('departmentId', null) == resource.data.get('departmentId', null);
+      match /tasks/{taskId} {
+        allow read: if owner() || belongs(get(project(id)).data.departmentId);
+        allow create: if request.resource.data.departmentId == getAfter(project(id)).data.departmentId &&
+          canManage(request.resource.data.departmentId) && validAssignee(request.resource.data) &&
+          validTaskStatus(request.resource.data);
+        allow delete: if owner() || head(get(project(id)).data.departmentId);
+        allow update: if request.resource.data.departmentId == resource.data.departmentId &&
+          validTaskStatus(request.resource.data) &&
+          ((canManage(resource.data.departmentId) &&
+              (request.resource.data.assignedUserId == resource.data.assignedUserId ||
+                validAssignee(request.resource.data))) ||
+            (belongs(resource.data.departmentId) && resource.data.assignedUserId == uid() &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+                ['status','actualEndDate','lastUpdated']
+              )));
+      }
+    }
+    match /{path=**}/tasks/{taskId} {
+      allow read: if owner() || belongs(resource.data.departmentId);
+    }
+    match /dailyWork/{day}/entries/{id} {
+      function workDate() { return request.time + duration.value(19800, 's'); }
+      function isToday() {
+        return day.matches('[0-9]{8}') &&
+          int(day) == workDate().year() * 10000 + workDate().month() * 100 + workDate().day();
+      }
+      function ownEntry() { return signedIn() && id == uid() && !owner() && active(); }
+      function validPlan() {
+        let plan = request.resource.data;
+        return plan.keys().hasOnly(['departmentId', 'items', 'done', 'submitted']) &&
+          belongs(plan.departmentId) &&
+          plan.items is list && plan.items.size() <= 100 &&
+          plan.items.size() == plan.items.toSet().size() &&
+          plan.done is list && plan.done.size() == plan.done.toSet().size() &&
+          plan.items.toSet().hasAll(plan.done) &&
+          plan.submitted is bool && (!plan.submitted || plan.items.size() > 0);
+      }
+      allow get: if ownEntry() || owner() || (belongs(resource.data.departmentId) && resource.data.submitted == true);
+      allow list: if owner() || (belongs(resource.data.departmentId) && resource.data.submitted == true);
+      allow create: if ownEntry() && isToday() && validPlan() && !request.resource.data.submitted;
+      allow update: if ownEntry() && isToday() && !resource.data.submitted && validPlan() &&
+        (!request.resource.data.submitted ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['submitted', 'departmentId']));
+      allow delete: if (owner() && resource.data.submitted == true) ||
+        (ownEntry() && resource.data.submitted == false);
+    }
+    match /notes/{id} {
+      allow read, delete: if owner() || (active() && resource.data.createdById == uid());
+      allow create: if active() && request.resource.data.createdById == uid();
+      allow update: if (owner() || (active() && resource.data.createdById == uid())) &&
+        request.resource.data.createdById == resource.data.createdById;
+    }
+  }
+}

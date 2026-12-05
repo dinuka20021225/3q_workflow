@@ -21,7 +21,6 @@ class UtilsFunctions {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10.0),
           ),
-          backgroundColor: Colors.white,
           actions: <Widget>[
             TextButton(
               child: Text('OK'),
@@ -44,50 +43,5 @@ class UtilsFunctions {
         backgroundColor: AppColors.primaryColor,
       ),
     );
-  }
-
-  //user confirmation dialog
-  Future<bool> showConfirmationDialog({
-    required BuildContext context,
-    required String title,
-    required String content,
-    required VoidCallback onPressed,
-  }) async {
-    return (await showDialog<bool>(
-          context: context,
-          builder: (BuildContext context) {
-            return AlertDialog(
-              backgroundColor: AppColors.whiteColor,
-              title: Text(title),
-              content: Text(content),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10.0),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  child: Text(
-                    'Cancel',
-                    style: TextStyle(color: AppColors.primaryColor),
-                  ),
-                  onPressed: () => Navigator.of(context).pop(false),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryColor,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10.0),
-                    ),
-                  ),
-                  child: Text('Confirm', style: TextStyle(color: Colors.white)),
-                  onPressed: () {
-                    onPressed(); // Call the provided function
-                    Navigator.of(context).pop(true); // Close the dialog
-                  },
-                ),
-              ],
-            );
-          },
-        )) ??
-        false;
   }
 }

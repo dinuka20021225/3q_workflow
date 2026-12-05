@@ -1,66 +1,33 @@
+import '../../models/project_model.dart';
+
 import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
-import 'package:_3q_workflow/models/project_model.dart';
-import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/services/project_service.dart';
-import 'package:_3q_workflow/services/task_service.dart';
-import 'package:_3q_workflow/services/auth_service.dart';
+import 'package:_3q_workflow/provider/home_data_provider.dart';
+import 'package:_3q_workflow/routers/route_paths.dart';
 import 'package:_3q_workflow/widgets/function.dart';
+import 'package:_3q_workflow/widgets/helper_function.dart';
 import 'package:_3q_workflow/widgets/project_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 class OngoingProjectPage extends StatefulWidget {
-  const OngoingProjectPage({super.key});
+  const OngoingProjectPage({super.key, this.completed = false});
+
+  final bool completed;
 
   @override
   State<OngoingProjectPage> createState() => _OngoingProjectPageState();
 }
 
 class _OngoingProjectPageState extends State<OngoingProjectPage> {
-  final ProjectService _projectService = ProjectService();
-  final TaskService _taskService = TaskService();
-  final AuthService _authService = AuthService();
-  bool _isAdmin = false;
-  String? _currentUserId;
+  late final ProjectService _projectService = ProjectService();
   bool _showOnlyMyTasks = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _checkAdminStatus();
-    _getCurrentUserId();
-  }
-
-  Future<void> _getCurrentUserId() async {
-    final user = await _authService.getCurrentUser();
-    if (mounted) {
-      setState(() {
-        _currentUserId = user?.uid;
-      });
-    }
-  }
-
-  Future<void> _checkAdminStatus() async {
-    final isAdmin = await _authService.isAdmin();
-    if (mounted) {
-      setState(() {
-        _isAdmin = isAdmin;
-      });
-    }
-  }
-
-  Future<void> _deleteProject(String projectId) async {
-    if (!_isAdmin) {
-      if (mounted) {
-        UtilsFunctions().showSnackBar(
-          context,
-          "Only administrators can delete projects",
-        );
-      }
-      return;
-    }
+  Future<void> _deleteProject(ProjectModel project) async {
+    if (!context.read<HomeDataProvider>().canManageProject(project)) return;
 
     final confirm = await showDialog<bool>(
       context: context,
@@ -82,10 +49,13 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
       ),
     );
 
-    if (confirm != true) return;
+    if (confirm != true ||
+        !mounted ||
+        !context.read<HomeDataProvider>().canManageProject(project))
+      return;
 
     try {
-      await _projectService.deleteProjectWithTasks(projectId);
+      await _projectService.deleteProjectWithTasks(project.id!);
       if (mounted) {
         UtilsFunctions().showSnackBar(context, "Project deleted successfully!");
       }
@@ -96,25 +66,53 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
     }
   }
 
-  Stream<List<ProjectModel>> _getProjectsStream() {
-    if (_showOnlyMyTasks && _currentUserId != null) {
-      return _projectService.getOngoingProjectsWithUserTasks(_currentUserId!);
-    } else {
-      return _projectService.getOngoingProjectsStream();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final data = context.watch<HomeDataProvider>();
+    final visibleProjects = data.projects
+        .where(
+          (project) =>
+              data.isCompleted(project) == widget.completed &&
+              (!_showOnlyMyTasks || data.hasTaskForCurrentUser(project)),
+        )
+        .toList();
+    final error = data.projectsError;
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: AppColors.whiteColor,
-        foregroundColor: AppColors.blackColor,
-        surfaceTintColor: AppColors.whiteColor,
-        title: Text("Ongoing Projects", style: AppTextStyle.headline2),
+        title: Text(
+          widget.completed ? 'Finished Projects' : 'Ongoing Projects',
+          style: AppTextStyle.headline2,
+        ),
+        bottom: PreferredSize(
+          preferredSize: Size.fromHeight(
+            56 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 32),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Ongoing'),
+                  selected: !widget.completed,
+                  onSelected: (selected) {
+                    if (selected) context.go('/ongoing');
+                  },
+                ),
+                ChoiceChip(
+                  label: const Text('Finished'),
+                  selected: widget.completed,
+                  onSelected: (selected) {
+                    if (selected) context.go('/finished');
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
         actions: [
           // Filter toggle button
-          if (_currentUserId != null) // Only show filter if user is logged in
+          if (!widget.completed && data.userId != null && !data.isUnassigned)
             IconButton(
               icon: Icon(
                 _showOnlyMyTasks ? Icons.filter_alt : Icons.filter_alt_outlined,
@@ -133,82 +131,62 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
             ),
         ],
       ),
-      backgroundColor: AppColors.whiteColor,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(15),
-          child: StreamBuilder<List<ProjectModel>>(
-            stream: _getProjectsStream(),
-            builder: (context, projectSnapshot) {
-              if (projectSnapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
-              }
-
-              if (projectSnapshot.hasError) {
-                return Center(
+          child: data.isUnassigned
+              ? Center(
                   child: Text(
-                    'Unable to load projects: ${projectSnapshot.error}',
+                    widget.completed
+                        ? 'Finished projects will appear once you join a department.'
+                        : 'Ongoing projects will appear once you join a department.',
+                    textAlign: TextAlign.center,
                   ),
-                );
-              }
-
-              if (!projectSnapshot.hasData || projectSnapshot.data!.isEmpty) {
-                return _buildEmptyState();
-              }
-
-              final projects = projectSnapshot.data!;
-              projects.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-
-              return ListView(
-                children: projects.map((project) {
-                  return StreamBuilder<List<TaskModel>>(
-                    stream: _taskService.getTasksForProject(project.id!),
-                    builder: (context, taskSnapshot) {
-                      if (taskSnapshot.connectionState ==
-                          ConnectionState.waiting) {
-                        return const SizedBox();
-                      }
-
-                      if (taskSnapshot.hasError)
-                        return Text(
-                          'Unable to load tasks: ${taskSnapshot.error}',
-                        );
-                      if (!taskSnapshot.hasData) return const SizedBox();
-
-                      final tasks = taskSnapshot.data!;
-                      final completed = tasks
-                          .where((task) => task.status == 'Completed')
-                          .length;
-                      final totalTasks = tasks.length;
-
-                      if (totalTasks == 0 || completed < totalTasks) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 15),
-                          child: ProjectCard(
-                            createdAt: project.createdAt,
-                            project: project,
-                            tasks: tasks,
-                            isAdmin: _isAdmin,
-                            onDelete: () => _deleteProject(project.id!),
-                            onTap: () {
-                              GoRouter.of(context).push(
-                                "/projectDetail",
-                                extra: {
-                                  'project': project,
-                                  'task': tasks.isNotEmpty ? tasks.first : null,
-                                },
-                              );
-                            },
-                          ),
-                        );
-                      }
-                      return const SizedBox();
-                    },
-                  );
-                }).toList(),
-              );
-            },
-          ),
+                )
+              : error != null
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Unable to load projects: $error'),
+                      TextButton(
+                        onPressed: data.retry,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                )
+              : data.projectsLoading
+              ? const Center(child: CircularProgressIndicator())
+              : visibleProjects.isEmpty
+              ? _buildEmptyState()
+              : ListView.separated(
+                  key: PageStorageKey(
+                    widget.completed ? 'finished-projects' : 'ongoing-projects',
+                  ),
+                  itemCount: visibleProjects.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 15),
+                  itemBuilder: (context, index) {
+                    final project = visibleProjects[index];
+                    final tasks = data.tasksFor(project.id);
+                    return ProjectCard(
+                      project: widget.completed
+                          ? project.copyWith(
+                              isCompleted: true,
+                              completedDate:
+                                  project.completedDate ??
+                                  calculateProjectCompletionDate(tasks),
+                            )
+                          : project,
+                      createdAt: project.createdAt,
+                      tasks: tasks,
+                      isAdmin: data.canManageProject(project),
+                      showCompletedDate: widget.completed,
+                      onDelete: () => _deleteProject(project),
+                      onTap: () => context.push(projectLocation(project.id!)),
+                    );
+                  },
+                ),
         ),
       ),
     );
@@ -222,6 +200,8 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
           Icon(
             _showOnlyMyTasks
                 ? Icons.assignment_ind
+                : widget.completed
+                ? FontAwesomeIcons.circleCheck.data
                 : FontAwesomeIcons.listCheck.data,
             size: 60,
             color: AppColors.greyColor.withValues(alpha: 0.5),
@@ -229,7 +209,9 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
           const SizedBox(height: 16),
           Text(
             _showOnlyMyTasks
-                ? 'No projects assign to you '
+                ? 'No projects assigned to you'
+                : widget.completed
+                ? 'No finished projects'
                 : 'No ongoing projects',
             style: AppTextStyle.headline3,
           ),
@@ -237,7 +219,9 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
           Text(
             _showOnlyMyTasks
                 ? 'You don\'t have any assigned tasks in ongoing projects.'
-                : 'All projects are completed or no tasks added yet.',
+                : widget.completed
+                ? 'All projects are still ongoing or no tasks have been completed.'
+                : 'All projects are completed or no tasks have been added.',
             style: AppTextStyle.bodyText1,
             textAlign: TextAlign.center,
           ),

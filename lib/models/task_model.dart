@@ -11,6 +11,10 @@ class TaskModel {
   final String? assignedUserId;
   final String? assignedUserName;
   final DateTime? actualEndDate;
+  final DateTime? actualStartDate;
+  final String? activeSessionId;
+  final String? activeTimerUserId;
+  final bool timeTrackingStarted;
 
   TaskModel({
     this.id,
@@ -21,6 +25,10 @@ class TaskModel {
     this.assignedUserId,
     this.assignedUserName,
     this.actualEndDate,
+    this.actualStartDate,
+    this.activeSessionId,
+    this.activeTimerUserId,
+    this.timeTrackingStarted = false,
   });
 
   static String normalizeStatus(String? value) {
@@ -58,6 +66,10 @@ class TaskModel {
       assignedUserId: json['assignedUserId'],
       assignedUserName: json['assignedUserName'],
       actualEndDate: dateValue(json['actualEndDate']),
+      actualStartDate: dateValue(json['actualStartDate']),
+      activeSessionId: json['activeSessionId'] as String?,
+      activeTimerUserId: json['activeTimerUserId'] as String?,
+      timeTrackingStarted: json['timeTrackingStarted'] == true,
     );
   }
 

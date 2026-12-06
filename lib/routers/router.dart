@@ -67,7 +67,18 @@ GoRouter createAppRouter(
         builder: (context, state, shell) => MainPage(navigationShell: shell),
         branches: [
           _branch('/main', const HomePage()),
-          _branch('/ongoing', const OngoingProjectPage()),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/ongoing',
+                builder: (_, _) => const OngoingProjectPage(),
+              ),
+              GoRoute(
+                path: '/not-started',
+                builder: (_, _) => const OngoingProjectPage(notStarted: true),
+              ),
+            ],
+          ),
           _branch('/create', const CreateProjectPage()),
           _branch('/finished', const OngoingProjectPage(completed: true)),
           _branch('/users', const UsersPage()),

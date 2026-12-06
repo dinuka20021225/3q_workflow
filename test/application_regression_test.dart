@@ -1,4 +1,3 @@
-import 'package:_3q_workflow/services/daily_work_service.dart';
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/exceptions/auth_exception.dart';
 import 'package:go_router/go_router.dart';
@@ -322,138 +321,6 @@ void main() {
     expect(find.textContaining('Assembly Lead'), findsOneWidget);
   });
 
-  testWidgets('Member can plan, complete and submit work on a narrow screen', (
-    tester,
-  ) async {
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    tester.platformDispatcher.textScaleFactorTestValue = 1.4;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.binding.setSurfaceSize(const Size(320, 568));
-    final db = FakeFirebaseFirestore();
-    final workspace = WorkspaceService(firestore: db);
-    await workspace.departments.doc('assembly').set({'name': 'Assembly'});
-    await workspace.members.doc('user-id').set({'departmentId': 'assembly'});
-    await db.collection('users').doc('user-id').set({
-      ...user().toJson(),
-      'departmentId': 'assembly',
-    });
-    final auth = StreamController<User?>();
-    final session = HomeDataProvider(
-      authChanges: auth.stream,
-      workspace: workspace,
-      projects: ProjectService(firestore: db),
-      users: UserService(firestore: db),
-      tasks: TaskService(firestore: db),
-    );
-    final router = createAppRouter(session, initialLocation: '/today');
-    addTearDown(() async {
-      router.dispose();
-      session.dispose();
-      await auth.close();
-    });
-    await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: session,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    auth.add(_User());
-    await tester.pumpAndSettle();
-    expect(find.text('No plan yet'), findsOneWidget);
-
-    for (final item in ['Draft update', 'Review notes']) {
-      await tester.scrollUntilVisible(find.text('Add work'), 70);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add work'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), item);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
-      await tester.pumpAndSettle();
-    }
-
-    await tester.ensureVisible(find.byType(Checkbox).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(Checkbox).first);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('50% · 1 of 2 done'), -100);
-    await tester.pumpAndSettle();
-    expect(find.text('50% · 1 of 2 done'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Submit Day'), 70);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Submit Day'));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('Submit Day'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Submitted'), -100);
-    await tester.pumpAndSettle();
-    expect(find.text('Submitted'), findsOneWidget);
-    expect(find.text('Add work'), findsNothing);
-    expect(
-      tester.widget<Checkbox>(find.byType(Checkbox).first).onChanged,
-      isNull,
-    );
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  test('Completing assigned tasks fills the draft without changing a submitted chart', () async {
-    final db = FakeFirebaseFirestore();
-    final daily = DailyWorkService(db);
-    final service = TaskService(firestore: db);
-    final day = DailyWork.dayKey(DailyWork.today(DateTime.now()));
-    final tasks = db.collection('projects').doc('p').collection('tasks');
-    for (final title in ['Review draft', 'Publish update']) {
-      await tasks.doc(title).set({
-        'title': title,
-        'status': 'Not Started',
-        'assignedUserId': 'employee',
-        'departmentId': 'marketing',
-      });
-    }
-    const label = 'Campaign · Review draft';
-    await daily.change(
-      day,
-      'employee',
-      'marketing',
-      (_) => const DailyWork(items: [label]),
-    );
-    Future<void> complete(String title) => service.updateTaskStatus(
-      projectId: 'p',
-      taskId: title,
-      status: 'Completed',
-      updateProject: false,
-      dailyWorkFor: (uid: 'employee', projectName: 'Campaign'),
-    );
-    await complete('Review draft');
-    final chart = db
-        .collection('dailyWork')
-        .doc(day)
-        .collection('entries')
-        .doc('employee');
-    final draft = DailyWork.fromMap((await chart.get()).data());
-    expect(draft.items, [label]);
-    expect(draft.done, {label});
-    await daily.change(
-      day,
-      'employee',
-      'marketing',
-      (work) => DailyWork(items: work.items, done: work.done, submitted: true),
-    );
-    await complete('Publish update');
-    final submitted = DailyWork.fromMap((await chart.get()).data());
-    expect(submitted.items, [label]);
-    expect(submitted.submitted, isTrue);
-    expect(
-      (await tasks.doc('Publish update').get()).data()!['status'],
-      'Completed',
-    );
-  });
-
   testWidgets('Workspace role labels wrap with large text', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -578,7 +445,7 @@ void main() {
     expect(find.text('Last name'), findsOneWidget);
     router.pop();
     await tester.pumpAndSettle();
-    expect(find.text('3Q Workflow'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
     authEvents.add(_User());
     await tester.pumpAndSettle();
     expect(find.text('Project'), findsOneWidget);

@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/task_model.dart';
-import 'daily_work_service.dart';
+import 'task_time_service.dart';
 import '../widgets/helper_function.dart';
 
 class TaskService {
@@ -18,7 +18,6 @@ class TaskService {
     TaskModel? task,
     String? status,
     bool delete = false,
-    ({String uid, String projectName})? dailyWorkFor,
   }) async {
     if (projectId.isEmpty) throw ArgumentError('A project is required.');
     if (taskId != null && taskId.isEmpty)
@@ -43,17 +42,33 @@ class TaskService {
       if (taskId != null && previous == null) {
         throw StateError('This task no longer exists.');
       }
-      if (status == 'Completed') {
-        await _logOwnCompletion(transaction, previous, dailyWorkFor);
-      }
+      final requestedStatus = status ?? task?.status;
+      final stopTimer = await TaskTimeService(_firestore).prepareStop(
+        transaction,
+        taskRef,
+        delete ||
+                (requestedStatus != null && requestedStatus != 'Ongoing') ||
+                (task != null &&
+                    task.assignedUserId != previous?['assignedUserId'])
+            ? previous
+            : null,
+        clearTask: false,
+      );
+      stopTimer();
       if (delete) {
         transaction.delete(taskRef);
       } else {
-        final data = task?.toJson() ?? Map<String, dynamic>.from(previous!);
+        final data = <String, dynamic>{...?previous, ...?task?.toJson()};
         final nextStatus = TaskModel.normalizeStatus(
           status ?? data['status'] as String?,
         );
         data['status'] = nextStatus;
+        if ((requestedStatus != null && requestedStatus != 'Ongoing') ||
+            (task != null &&
+                task.assignedUserId != previous?['assignedUserId'])) {
+          data['activeSessionId'] = null;
+          data['activeTimerUserId'] = null;
+        }
         data['actualEndDate'] = nextStatus == 'Completed'
             ? data['actualEndDate'] ?? Timestamp.now()
             : null;
@@ -71,6 +86,11 @@ class TaskService {
             ? calculateProjectCompletionDate(tasks)
             : null,
         'updatedAt': FieldValue.serverTimestamp(),
+        if (parent.data()?['startedAt'] == null &&
+            (previous?['actualStartDate'] != null ||
+                tasks.any((task) => task.status != 'Not Started')))
+          'startedAt':
+              previous?['actualStartDate'] ?? FieldValue.serverTimestamp(),
       });
       return taskRef.id;
     });
@@ -96,18 +116,12 @@ class TaskService {
     required String taskId,
     required String status,
     bool updateProject = true,
-    ({String uid, String projectName})? dailyWorkFor,
   }) async {
     if (!const ['Not Started', 'Ongoing', 'Completed'].contains(status)) {
       throw ArgumentError.value(status, 'status', 'Invalid task status');
     }
     if (updateProject) {
-      await _writeTask(
-        projectId,
-        taskId: taskId,
-        status: status,
-        dailyWorkFor: dailyWorkFor,
-      );
+      await _writeTask(projectId, taskId: taskId, status: status);
       return;
     }
     final ref = _firestore
@@ -115,44 +129,26 @@ class TaskService {
         .doc(projectId)
         .collection('tasks')
         .doc(taskId);
-    final update = {
-      'status': status,
-      'actualEndDate': status == 'Completed'
-          ? FieldValue.serverTimestamp()
-          : null,
-      'lastUpdated': FieldValue.serverTimestamp(),
-    };
-    if (status == 'Completed' && dailyWorkFor != null) {
-      await _firestore.runTransaction((transaction) async {
-        final previous = (await transaction.get(ref)).data();
-        await _logOwnCompletion(transaction, previous, dailyWorkFor);
-        transaction.update(ref, update);
+    await _firestore.runTransaction((transaction) async {
+      final previous = (await transaction.get(ref)).data();
+      if (previous == null) throw StateError('This task no longer exists.');
+      final stop = await TaskTimeService(_firestore).prepareStop(
+        transaction,
+        ref,
+        status == 'Ongoing' ? null : previous,
+        clearTask: false,
+      );
+      stop();
+      transaction.update(ref, {
+        'status': status,
+        'actualEndDate': status == 'Completed'
+            ? previous['actualEndDate'] ?? FieldValue.serverTimestamp()
+            : null,
+        if (status != 'Ongoing') 'activeSessionId': null,
+        if (status != 'Ongoing') 'activeTimerUserId': null,
+        'lastUpdated': FieldValue.serverTimestamp(),
       });
-    } else {
-      await ref.update(update);
-    }
-  }
-
-  Future<void> _logOwnCompletion(
-    Transaction transaction,
-    Map<String, dynamic>? task,
-    ({String uid, String projectName})? person,
-  ) async {
-    if (person == null ||
-        task == null ||
-        task['assignedUserId'] != person.uid ||
-        task['status'] == 'Completed' ||
-        task['departmentId'] is! String)
-      return;
-    await DailyWorkService(_firestore).logCompletion(
-      transaction,
-      uid: person.uid,
-      departmentId: task['departmentId'] as String,
-      label: DailyWorkService.taskLabel(
-        person.projectName,
-        task['title'] as String? ?? '',
-      ),
-    );
+    });
   }
 
   Future<void> completeTask(String projectId, String taskId) =>

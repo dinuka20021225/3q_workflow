@@ -8,6 +8,7 @@ class ProjectModel {
   final String projectDescription;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? startedAt;
   final bool isCompleted;
   final DateTime? completedDate;
   final String createdById;
@@ -20,6 +21,7 @@ class ProjectModel {
     required this.projectDescription,
     DateTime? createdAt,
     DateTime? updatedAt,
+    this.startedAt,
     this.isCompleted = false,
     this.completedDate, // Add this
     required this.createdById,
@@ -46,6 +48,7 @@ class ProjectModel {
       projectDescription: projectDescription ?? this.projectDescription,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      startedAt: startedAt,
       isCompleted: isCompleted ?? this.isCompleted,
       completedDate: identical(completedDate, _unchangedDate)
           ? this.completedDate
@@ -62,6 +65,7 @@ class ProjectModel {
       'projectDescription': projectDescription,
       'createdAt': createdAt,
       'updatedAt': updatedAt,
+      if (startedAt != null) 'startedAt': startedAt,
       'isCompleted': isCompleted,
       'completedDate': completedDate, // Add this
       'createdById': createdById,
@@ -77,6 +81,7 @@ class ProjectModel {
       projectDescription: json['projectDescription'] as String? ?? '',
       createdAt: dateValue(json['createdAt']) ?? DateTime.now(),
       updatedAt: dateValue(json['updatedAt']) ?? DateTime.now(),
+      startedAt: dateValue(json['startedAt']),
       isCompleted: json['isCompleted'] as bool? ?? false,
       completedDate: dateValue(json['completedDate']), // Add this
       createdById: json['createdById'] as String? ?? '',

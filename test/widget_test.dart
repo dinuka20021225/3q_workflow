@@ -40,7 +40,9 @@ void main() {
     ]) {
       await tester.tap(find.byTooltip('Appearance'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(label));
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<ThemeMode>, label),
+      );
       await tester.pumpAndSettle();
       expect(
         Theme.of(tester.element(find.byType(AppearanceButton))).brightness,

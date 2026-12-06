@@ -1,3 +1,4 @@
+import '../../models/project_stage.dart';
 import '../../models/project_model.dart';
 
 import 'package:_3q_workflow/constants/app_colors.dart';
@@ -14,9 +15,19 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 class OngoingProjectPage extends StatefulWidget {
-  const OngoingProjectPage({super.key, this.completed = false});
+  const OngoingProjectPage({
+    super.key,
+    this.completed = false,
+    this.notStarted = false,
+  });
 
   final bool completed;
+  final bool notStarted;
+  ProjectStage get stage => completed
+      ? ProjectStage.finished
+      : notStarted
+      ? ProjectStage.notStarted
+      : ProjectStage.ongoing;
 
   @override
   State<OngoingProjectPage> createState() => _OngoingProjectPageState();
@@ -72,7 +83,7 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
     final visibleProjects = data.projects
         .where(
           (project) =>
-              data.isCompleted(project) == widget.completed &&
+              data.stageFor(project) == widget.stage &&
               (!_showOnlyMyTasks || data.hasTaskForCurrentUser(project)),
         )
         .toList();
@@ -80,35 +91,8 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.completed ? 'Finished Projects' : 'Ongoing Projects',
+          '${widget.stage.label} Projects',
           style: AppTextStyle.headline2,
-        ),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(
-            56 + (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0, 32),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Wrap(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  label: const Text('Ongoing'),
-                  selected: !widget.completed,
-                  onSelected: (selected) {
-                    if (selected) context.go('/ongoing');
-                  },
-                ),
-                ChoiceChip(
-                  label: const Text('Finished'),
-                  selected: widget.completed,
-                  onSelected: (selected) {
-                    if (selected) context.go('/finished');
-                  },
-                ),
-              ],
-            ),
-          ),
         ),
         actions: [
           // Filter toggle button
@@ -131,63 +115,93 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
             ),
         ],
       ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(15),
-          child: data.isUnassigned
-              ? Center(
-                  child: Text(
-                    widget.completed
-                        ? 'Finished projects will appear once you join a department.'
-                        : 'Ongoing projects will appear once you join a department.',
-                    textAlign: TextAlign.center,
-                  ),
-                )
-              : error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Unable to load projects: $error'),
-                      TextButton(
-                        onPressed: data.retry,
-                        child: const Text('Retry'),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final stage in ProjectStage.values)
+                    ChoiceChip(
+                      label: Text(stage.label),
+                      selected: widget.stage == stage,
+                      onSelected: (selected) {
+                        if (selected)
+                          context.go(switch (stage) {
+                            ProjectStage.notStarted => '/not-started',
+                            ProjectStage.ongoing => '/ongoing',
+                            ProjectStage.finished => '/finished',
+                          });
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(15),
+                child: data.isUnassigned
+                    ? Center(
+                        child: Text(
+                          widget.completed
+                              ? 'Finished projects will appear once you join a department.'
+                              : 'Ongoing projects will appear once you join a department.',
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : error != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('Unable to load projects: $error'),
+                            TextButton(
+                              onPressed: data.retry,
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : data.projectsLoading
+                    ? const Center(child: CircularProgressIndicator())
+                    : visibleProjects.isEmpty
+                    ? _buildEmptyState()
+                    : ListView.separated(
+                        key: PageStorageKey('${widget.stage.name}-projects'),
+                        itemCount: visibleProjects.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 15),
+                        itemBuilder: (context, index) {
+                          final project = visibleProjects[index];
+                          final tasks = data.tasksFor(project.id);
+                          return ProjectCard(
+                            project: widget.completed
+                                ? project.copyWith(
+                                    isCompleted: true,
+                                    completedDate:
+                                        project.completedDate ??
+                                        calculateProjectCompletionDate(tasks),
+                                  )
+                                : project,
+                            createdAt: project.createdAt,
+                            tasks: tasks,
+                            isAdmin: data.canManageProject(project),
+                            showCompletedDate: widget.completed,
+                            onDelete: () => _deleteProject(project),
+                            onTap: () =>
+                                context.push(projectLocation(project.id!)),
+                          );
+                        },
                       ),
-                    ],
-                  ),
-                )
-              : data.projectsLoading
-              ? const Center(child: CircularProgressIndicator())
-              : visibleProjects.isEmpty
-              ? _buildEmptyState()
-              : ListView.separated(
-                  key: PageStorageKey(
-                    widget.completed ? 'finished-projects' : 'ongoing-projects',
-                  ),
-                  itemCount: visibleProjects.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 15),
-                  itemBuilder: (context, index) {
-                    final project = visibleProjects[index];
-                    final tasks = data.tasksFor(project.id);
-                    return ProjectCard(
-                      project: widget.completed
-                          ? project.copyWith(
-                              isCompleted: true,
-                              completedDate:
-                                  project.completedDate ??
-                                  calculateProjectCompletionDate(tasks),
-                            )
-                          : project,
-                      createdAt: project.createdAt,
-                      tasks: tasks,
-                      isAdmin: data.canManageProject(project),
-                      showCompletedDate: widget.completed,
-                      onDelete: () => _deleteProject(project),
-                      onTap: () => context.push(projectLocation(project.id!)),
-                    );
-                  },
-                ),
-        ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -212,6 +226,8 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                 ? 'No projects assigned to you'
                 : widget.completed
                 ? 'No finished projects'
+                : widget.notStarted
+                ? 'No projects waiting to start'
                 : 'No ongoing projects',
             style: AppTextStyle.headline3,
           ),
@@ -221,7 +237,9 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                 ? 'You don\'t have any assigned tasks in ongoing projects.'
                 : widget.completed
                 ? 'All projects are still ongoing or no tasks have been completed.'
-                : 'All projects are completed or no tasks have been added.',
+                : widget.notStarted
+                ? 'New projects appear here until their first task starts.'
+                : 'Start a task to move its project here.',
             style: AppTextStyle.bodyText1,
             textAlign: TextAlign.center,
           ),

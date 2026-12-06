@@ -200,8 +200,8 @@ class HomePage extends StatelessWidget {
               icon: Icons.checklist_rounded,
               title: data.isOwner ? 'Team progress' : 'Today’s Work',
               description: data.isOwner
-                  ? 'See employee progress and submitted time charts.'
-                  : 'Plan your day and tick off what you finish.',
+                  ? 'See daily task activity and working time by department.'
+                  : 'Start assigned tasks and see your daily activity automatically.',
               child: Wrap(
                 spacing: 10,
                 runSpacing: 8,
@@ -213,9 +213,7 @@ class HomePage extends StatelessWidget {
                     ),
                     onPressed: () => context.go('/today'),
                     icon: const Icon(Icons.arrow_forward_rounded),
-                    label: Text(
-                      data.isOwner ? 'View progress' : 'My checklist',
-                    ),
+                    label: Text(data.isOwner ? 'View progress' : 'My tasks'),
                   ),
                   if (!data.isOwner && data.departmentId != null)
                     OutlinedButton(
@@ -224,7 +222,7 @@ class HomePage extends StatelessWidget {
                         side: const BorderSide(color: Color(0x80FFFFFF)),
                       ),
                       onPressed: () => context.push('/team-today'),
-                      child: const Text('Department charts'),
+                      child: const Text('Department activity'),
                     ),
                 ],
               ),

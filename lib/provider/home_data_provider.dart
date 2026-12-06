@@ -1,3 +1,7 @@
+import '../models/project_stage.dart';
+import '../models/task_time_entry.dart';
+import '../services/task_time_service.dart';
+
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -26,11 +30,21 @@ class HomeDataProvider extends ChangeNotifier {
   }
 
   final WorkspaceService? workspace;
+  StreamSubscription<List<TaskTimeEntry>>? _timeSubscription;
+  List<TaskTimeEntry> timeEntries = const [];
+  bool timeLoading = false;
+  Object? timeError;
+  ProjectStage stageFor(ProjectModel project) =>
+      projectStage(project, tasksFor(project.id));
   StreamSubscription<WorkspaceAccess>? _accessSubscription;
   WorkspaceAccess? access;
   StreamSubscription<Map<String, DepartmentLabel>>? _departmentSubscription;
   Map<String, DepartmentLabel> _departmentLabels = {};
   Object? accessError;
+  Object? departmentsError;
+  bool departmentsLoading = true;
+  Map<String, DepartmentLabel> get departmentLabels =>
+      Map.unmodifiable(_departmentLabels);
   bool get isOwner => access?.owner ?? false;
   String? get departmentId => access?.departmentId;
   final ProjectService _projects;
@@ -171,11 +185,8 @@ class HomeDataProvider extends ChangeNotifier {
               if (next.owner || next.departmentId != null) {
                 _watchProjects();
                 _watchTasks();
-                _departmentSubscription = _listen(
-                  workspace!.watchDepartmentLabels(next),
-                  (labels) => _departmentLabels = labels,
-                  (_) => _departmentLabels = {},
-                );
+                _watchDepartmentLabels(next);
+                _watchTime(next);
               }
               if (isUnassigned) _watchDirectory();
               notifyListeners();
@@ -195,6 +206,55 @@ class HomeDataProvider extends ChangeNotifier {
             },
           );
     }
+    notifyListeners();
+  }
+
+  void _watchDepartmentLabels(WorkspaceAccess next) {
+    _departmentSubscription?.cancel();
+    departmentsLoading = true;
+    departmentsError = null;
+    _departmentSubscription = _listen(
+      workspace!.watchDepartmentLabels(next),
+      (labels) {
+        _departmentLabels = labels;
+        departmentsLoading = false;
+        departmentsError = null;
+      },
+      (error) {
+        departmentsLoading = false;
+        departmentsError = error;
+      },
+    );
+  }
+
+  void retryDepartments() {
+    if (workspace == null || access == null || departmentsError == null) return;
+    _watchDepartmentLabels(access!);
+    notifyListeners();
+  }
+
+  void _watchTime(WorkspaceAccess next) {
+    _timeSubscription?.cancel();
+    timeLoading = true;
+    timeError = null;
+    _timeSubscription = _listen(
+      TaskTimeService(workspace!.db)
+          .watch(departmentId: next.owner ? null : next.departmentId),
+      (entries) {
+        timeEntries = entries;
+        timeLoading = false;
+        timeError = null;
+      },
+      (error) {
+        timeError = error;
+        timeLoading = false;
+      },
+    );
+  }
+
+  void retryTime() {
+    if (workspace == null || access == null || timeError == null) return;
+    _watchTime(access!);
     notifyListeners();
   }
 
@@ -220,6 +280,13 @@ class HomeDataProvider extends ChangeNotifier {
     _departmentSubscription?.cancel();
     _departmentSubscription = null;
     _departmentLabels = {};
+    _timeSubscription?.cancel();
+    _timeSubscription = null;
+    timeEntries = const [];
+    timeLoading = false;
+    timeError = null;
+    departmentsLoading = true;
+    departmentsError = null;
     _directorySubscription?.cancel();
     _directorySubscription = null;
     _directoryData = null;

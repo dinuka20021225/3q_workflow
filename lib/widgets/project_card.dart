@@ -1,3 +1,4 @@
+import '../models/project_stage.dart';
 import 'project_team.dart';
 
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -94,6 +95,13 @@ class ProjectCard extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 12),
+              Text(
+                projectStage(project, tasks).label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.primary,
+                ),
+              ),
+              const SizedBox(height: 6),
               Text(
                 tasks.isEmpty
                     ? 'No tasks yet'

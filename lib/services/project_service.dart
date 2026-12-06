@@ -1,3 +1,5 @@
+import 'task_time_service.dart';
+
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/models/user_model.dart';
 import 'package:_3q_workflow/widgets/helper_function.dart';
@@ -81,6 +83,11 @@ class ProjectService {
     while (true) {
       final tasks = await projectRef.collection('tasks').limit(400).get();
       if (tasks.docs.isEmpty) break;
+      for (final task in tasks.docs) {
+        if (task.data()['activeSessionId'] != null) {
+          await TaskTimeService(_firestore).pause(projectId, task.id);
+        }
+      }
       final batch = _firestore.batch();
       for (final task in tasks.docs) {
         batch.delete(task.reference);

@@ -1,3 +1,6 @@
+import '../../../services/task_time_service.dart';
+import '../../../widgets/tracked_work_time.dart';
+import '../../../models/project_stage.dart';
 import '../../../widgets/project_team.dart';
 
 import 'package:_3q_workflow/models/project_model.dart';
@@ -110,6 +113,7 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
               ),
             ],
             const SizedBox(height: 8),
+            Text(projectStage(project, tasks).label),
             Text('$completed of ${tasks.length} tasks complete'),
             const SizedBox(height: 8),
             LinearProgressIndicator(
@@ -233,6 +237,12 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
                     style: AppTextStyle.bodyText2,
                   ),
 
+                  TrackedWorkTime.task(
+                    projectId: widget.projectId,
+                    taskId: task.id!,
+                    trackingStarted: task.timeTrackingStarted,
+                  ),
+                  const SizedBox(height: 8),
                   // Assigned user (if available)
                   if (assigneeName != null) ...[
                     const SizedBox(height: 8),
@@ -299,13 +309,6 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
         taskId: task.id!,
         status: status,
         updateProject: session.canManageProject(project),
-        dailyWorkFor:
-            !session.isOwner &&
-                session.workspace != null &&
-                session.userId != null &&
-                task.assignedUserId == session.userId
-            ? (uid: session.userId!, projectName: project.projectName)
-            : null,
       );
       if (dialogContext.mounted) Navigator.pop(dialogContext);
     } catch (error) {
@@ -318,100 +321,128 @@ class _ProjectDetailPageState extends State<ProjectDetailPage> {
     }
   }
 
-  void _showTaskDialog(TaskModel task) {
+  Future<void> _trackTask(
+    BuildContext dialogContext,
+    TaskModel task, {
+    required bool start,
+  }) async {
     final session = context.read<HomeDataProvider>();
-    final project = session.projects
-        .where((item) => item.id == widget.projectId)
-        .firstOrNull;
-    final canUpdate = project != null && session.canUpdateTask(project, task);
+    if (_updatingTask ||
+        session.userId == null ||
+        task.assignedUserId != session.userId ||
+        session.workspace == null)
+      return;
+    _updatingTask = true;
+    try {
+      final time = TaskTimeService(session.workspace!.db);
+      if (start) {
+        await time.start(widget.projectId, task.id!, session.userId!);
+      } else {
+        await time.pause(widget.projectId, task.id!);
+      }
+      if (dialogContext.mounted) Navigator.pop(dialogContext);
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to update timer: $error')),
+        );
+    } finally {
+      _updatingTask = false;
+    }
+  }
+
+  void _showTaskDialog(TaskModel task) {
     showDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          scrollable: true,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          title: Text(task.title),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text("Start: ${_dateFormat.format(task.startDate)}"),
-              Text("End: ${_dateFormat.format(task.endDate)}"),
-              const SizedBox(height: 8),
-              if (task.assignedUserName != null)
-                Text("Assigned to: ${task.assignedUserName}"),
-              const SizedBox(height: 16),
-              if (task.status == 'Completed')
-                Row(
-                  children: [
-                    const Icon(Icons.check_circle, color: Colors.green),
-                    const SizedBox(width: 6),
-                    const Text("Task is completed"),
-                  ],
-                )
-              else if (canUpdate) ...[
-                if (task.status != 'Ongoing')
-                  ElevatedButton.icon(
-                    icon: const Icon(
-                      Icons.play_arrow,
-                      color: AppColors.whiteColor,
-                    ),
-                    label: const Text(
-                      "Mark as Ongoing",
-                      style: TextStyle(color: AppColors.whiteColor),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.orange,
-                      minimumSize: const Size(double.infinity, 48),
-                    ),
-                    onPressed: () async {
-                      await _setTaskStatus(context, task, 'Ongoing');
-                    },
-                  ),
-                if (task.status != 'Ongoing') const SizedBox(height: 8),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.check, color: AppColors.whiteColor),
-                  label: const Text(
-                    "Mark as Completed",
-                    style: TextStyle(color: AppColors.whiteColor),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryColor,
-                    minimumSize: const Size(double.infinity, 48),
-                  ),
-                  onPressed: () async {
-                    await _setTaskStatus(context, task, 'Completed');
-                  },
+      builder: (dialogContext) => Consumer<HomeDataProvider>(
+        builder: (context, session, _) {
+          final project = session.projects
+              .where((item) => item.id == widget.projectId)
+              .firstOrNull;
+          final current =
+              session
+                  .tasksFor(widget.projectId)
+                  .where((item) => item.id == task.id)
+                  .firstOrNull ??
+              task;
+          final canUpdate =
+              project != null && session.canUpdateTask(project, current);
+          final canTrack =
+              canUpdate &&
+              current.assignedUserId == session.userId &&
+              session.workspace != null;
+          final running = current.activeSessionId != null;
+          return AlertDialog(
+            scrollable: true,
+            title: Text(current.title),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Planned: ${_dateFormat.format(current.startDate)} – ${_dateFormat.format(current.endDate)}',
                 ),
-                if (task.status == 'Ongoing') const SizedBox(height: 8),
-                if (task.status == 'Ongoing')
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.replay, color: AppColors.whiteColor),
-                    label: const Text(
-                      "Mark as Not Started",
-                      style: TextStyle(color: AppColors.whiteColor),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.grey,
-                      minimumSize: const Size(double.infinity, 48),
-                    ),
-                    onPressed: () async {
-                      await _setTaskStatus(context, task, 'Not Started');
-                    },
+                if (current.assignedUserName != null)
+                  Text('Assigned to: ${current.assignedUserName}'),
+                const SizedBox(height: 12),
+                TrackedWorkTime.task(
+                  projectId: widget.projectId,
+                  taskId: current.id!,
+                  trackingStarted: current.timeTrackingStarted,
+                ),
+                if (current.actualStartDate != null)
+                  Text(
+                    'First started: ${DateFormat('MMM d, h:mm a').format(current.actualStartDate!.toUtc().add(const Duration(hours: 5, minutes: 30)))}',
                   ),
+                const SizedBox(height: 16),
+                if (current.status == 'Completed') ...[
+                  const Text('Task completed'),
+                  if (canUpdate)
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          _setTaskStatus(dialogContext, current, 'Ongoing'),
+                      icon: const Icon(Icons.replay),
+                      label: const Text('Reopen Task'),
+                    ),
+                ] else if (canUpdate) ...[
+                  if (canTrack)
+                    FilledButton.icon(
+                      onPressed: () =>
+                          _trackTask(dialogContext, current, start: !running),
+                      icon: Icon(running ? Icons.pause : Icons.play_arrow),
+                      label: Text(
+                        running
+                            ? 'Pause Task'
+                            : current.timeTrackingStarted
+                            ? 'Resume Task'
+                            : 'Start Task',
+                      ),
+                    ),
+                  if (!canTrack && current.status == 'Not Started')
+                    const Text(
+                      'The assigned employee can start this task and track working time.',
+                    ),
+                  if (current.status == 'Ongoing') ...[
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: () =>
+                          _setTaskStatus(dialogContext, current, 'Completed'),
+                      icon: const Icon(Icons.check),
+                      label: const Text('Complete Task'),
+                    ),
+                  ],
+                ],
               ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text("Close"),
             ),
-          ],
-        );
-      },
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

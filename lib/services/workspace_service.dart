@@ -1,3 +1,5 @@
+import 'task_time_service.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:rxdart/rxdart.dart';
 
@@ -147,6 +149,21 @@ class WorkspaceService {
       final previous = oldDepartment == null
           ? null
           : await transaction.get(oldDepartment);
+      final timer = (await transaction.get(
+        db.collection('taskTimers').doc(uid),
+      )).data();
+      void Function()? stopTimer;
+      if (timer != null) {
+        final task = db
+            .collection('projects')
+            .doc(timer['projectId'] as String)
+            .collection('tasks')
+            .doc(timer['taskId'] as String);
+        final taskData = (await transaction.get(task)).data();
+        stopTimer = await TaskTimeService(db)
+            .prepareStop(transaction, task, taskData);
+      }
+      stopTimer?.call();
       if (oldDepartment != null && previous?.data()?['headUid'] == uid) {
         transaction.update(oldDepartment, {'headUid': null});
       }

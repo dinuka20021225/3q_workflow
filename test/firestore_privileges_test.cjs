@@ -16,6 +16,7 @@ function token(uid) {
 }
 
 function field(value) {
+  if (value instanceof Date) return { timestampValue: value.toISOString() };
   if (Array.isArray(value)) return { arrayValue: { values: value.map(field) } };
   return value === null ? { nullValue: null } : typeof value === 'boolean'
     ? { booleanValue: value } : { stringValue: value };
@@ -74,46 +75,10 @@ const assigned = (uid, departmentId) => [
     write('projects/beta-p', { departmentId: 'beta', createdById: 'boss' }),
     write('projects/alpha-p/tasks/t', { departmentId: 'alpha', assignedUserId: 'member', status: 'Not Started' }),
   );
-  const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10).replaceAll('-', '');
-  const entry = (uid, date = day) => 'dailyWork/' + date + '/entries/' + uid;
-  const plan = { departmentId: 'alpha', items: ['Draft', 'Review'], done: ['Draft'], submitted: false };
-  await get('member can read their empty day', 404, 'member', entry('member'));
-  await commit('member can save their own plan', 200, 'member', write(entry('member'), plan));
-  await commit('owner cannot create a time chart', 403, 'boss', write(entry('boss'), {...plan, departmentId: null}));
-  await commit('member cannot change another day', 403, 'member', write(entry('member', '20200101'), plan));
-  await commit('completion must belong to plan', 403, 'member', write(entry('member'), {...plan, done: ['Unplanned']}));
-  await commit('member cannot reuse a plan item', 403, 'member', write(entry('member'), {...plan, items: ['Draft', 'Draft']}));
-  await commit('unassigned user cannot create a plan', 403, 'pending', write(entry('pending'), {...plan, departmentId: null}));
-  await commit('head cannot change an employee checklist', 403, 'lead', write(entry('member'), plan));
-  await get('head cannot view another employee draft', 403, 'lead', entry('member'));
-  await get('peer cannot read another employee checklist', 403, 'other', entry('member'));
-  await get('owner may view any checklist', 200, 'boss', entry('member'));
-  await commit('other department can save its own plan', 200, 'other', write(entry('other'), {...plan, departmentId: 'beta'}));
-  await get('head cannot view other department progress', 403, 'lead', entry('other'));
-  const teamQuery = (expected, uid, where) => request('daily work team query', expected, uid, '/dailyWork/' + day + ':runQuery', {
-    structuredQuery: {from: [{collectionId: 'entries'}], ...(where ? {where} : {})},
-  });
-  const submittedIn = department => ({compositeFilter: {
-    op: 'AND', filters: [eq('departmentId', department), eq('submitted', true)],
-  }});
-  await teamQuery(200, 'lead', submittedIn('alpha'));
-  await teamQuery(200, 'member', submittedIn('alpha'));
-  await teamQuery(403, 'member', eq('departmentId', 'alpha'));
-  await teamQuery(403, 'member', submittedIn('beta'));
-  await teamQuery(403, 'lead');
-  await teamQuery(403, 'other', eq('departmentId', 'beta'));
-  await teamQuery(200, 'boss');
-  await commit('member cannot change their plan while submitting', 403, 'member',
-    write(entry('member'), {...plan, done: ['Draft', 'Review'], submitted: true}));
-  await commit('member can submit their day', 200, 'member', write(entry('member'), {...plan, submitted: true}));
-  await commit('submitted day is locked', 403, 'member', write(entry('member'), plan));
-  await get('same department can read a submitted chart', 200, 'lead', entry('member'));
-  await get('other departments cannot read a submitted chart', 403, 'other', entry('member'));
-  await commit('employee cannot delete submitted chart', 403, 'member', remove(entry('member')));
-  await commit('head cannot delete employee submitted chart', 403, 'lead', remove(entry('member')));
-  await commit('owner can delete submitted chart', 200, 'boss', remove(entry('member')));
-  await commit('owner cannot delete employee draft', 403, 'boss', remove(entry('other')));
-  await commit('employee can delete own draft', 200, 'other', remove(entry('other')));
+  for (const uid of ['boss', 'lead', 'member', 'pending']) {
+    await commit(`${uid} cannot recreate retired daily checklists`, 403, uid,
+      write('dailyWork/20261205/entries/' + uid, {items: ['Retired'], done: [], submitted: false, departmentId: 'alpha'}));
+  }
   await get('anonymous cannot get directory', 403, null, 'userDirectory/lead');
   await get('pending can read directory', 200, 'pending', 'userDirectory/lead');
   await get('pending cannot get private employee profile', 403, 'pending', 'users/member');
@@ -147,6 +112,18 @@ const assigned = (uid, departmentId) => [
     write('departments/alpha', { headUid: 'recruit' }, true));
   await commit('member cannot create project', 403, 'member',
     write('projects/member-project', { departmentId: 'alpha', createdById: 'member' }));
+  for (const uid of ['boss', 'lead', 'member']) {
+    await commit(`${uid} can create a personal note`, 200, uid,
+      write(`notes/${uid}-note`, {createdById: uid, title: 'Private note'}));
+    await get(`${uid} can read own note`, 200, uid, `notes/${uid}-note`);
+  }
+  await commit('unassigned cannot create notes', 403, 'pending',
+    write('notes/pending-note', {createdById: 'pending', title: 'Private note'}));
+  await get('head cannot read member private notes', 403, 'lead', 'notes/member-note');
+  await get('member cannot read head private notes', 403, 'member', 'notes/lead-note');
+  await get('owner can review member notes', 200, 'boss', 'notes/member-note');
+  await commit('member cannot move a note to another author', 403, 'member',
+    write('notes/member-note', {createdById: 'lead'}, true));
   await commit('head can create project in own department', 200, 'lead',
     write('projects/head-project', { departmentId: 'alpha', createdById: 'lead' }));
   await commit('head cannot create project in another department', 403, 'lead',
@@ -167,6 +144,66 @@ const assigned = (uid, departmentId) => [
     ...assigned('newhire', 'alpha'), write('departments/beta', { headUid: null }, true));
   await commit('former head no longer has head capabilities', 403, 'newhire',
     write('projects/former-head', { departmentId: 'alpha', createdById: 'newhire' }));
+  // Timer timestamps are server-authored and a lock cannot be replaced without
+  // closing the old session in the same atomic operation.
+  const stamp = (path, data, timestamps, mask = true) => ({
+    ...write(path, data, mask),
+    updateTransforms: timestamps.map(fieldPath => ({fieldPath, setToServerValue: 'REQUEST_TIME'})),
+  });
+  const timedPath = id => `projects/alpha-p/tasks/${id}`;
+  const sessionPath = id => `taskTimeEntries/${id}`;
+  const timerPath = 'taskTimers/member';
+  const startTime = (taskId, sessionId, first = true) => [
+    stamp(sessionPath(sessionId), {projectId: 'alpha-p', taskId, employeeId: 'member',
+      departmentId: 'alpha', endedAt: null}, ['startedAt'], false),
+    write(timerPath, {projectId: 'alpha-p', taskId, departmentId: 'alpha', sessionId}),
+    stamp(timedPath(taskId), {status: 'Ongoing', activeSessionId: sessionId,
+      activeTimerUserId: 'member', timeTrackingStarted: true}, first ? ['actualStartDate', 'lastUpdated'] : ['lastUpdated']),
+  ];
+  const closeTime = (taskId, sessionId, status = 'Ongoing') => [
+    stamp(sessionPath(sessionId), {}, ['endedAt']),
+    write(timedPath(taskId), {activeSessionId: null, activeTimerUserId: null, status}, true),
+  ];
+  await commit('seed a second assigned task', 200, 'seed',
+    write(timedPath('t2'), {departmentId: 'alpha', assignedUserId: 'member', status: 'Not Started'}));
+  await commit('cannot create an orphan time entry', 403, 'member',
+    stamp(sessionPath('orphan'), {projectId: 'alpha-p', taskId: 't', employeeId: 'member',
+      departmentId: 'alpha', endedAt: null}, ['startedAt'], false));
+  await commit('cannot forge an old start timestamp', 403, 'member',
+    write(sessionPath('forged'), {projectId: 'alpha-p', taskId: 't', employeeId: 'member',
+      departmentId: 'alpha', startedAt: new Date('2020-01-01T00:00:00Z'), endedAt: null}),
+    write(timerPath, {projectId: 'alpha-p', taskId: 't', departmentId: 'alpha', sessionId: 'forged'}),
+    stamp(timedPath('t'), {status: 'Ongoing', activeSessionId: 'forged', activeTimerUserId: 'member', timeTrackingStarted: true}, ['actualStartDate']));
+  await commit('employee starts own timer atomically', 200, 'member', ...startTime('t', 'session-1'));
+  await commit('cannot start a second timer without closing the first', 403, 'member', ...startTime('t2', 'session-2'));
+  await commit('switching tasks closes the first timer atomically', 200, 'member',
+    ...closeTime('t', 'session-1'), ...startTime('t2', 'session-2'));
+  await commit('cannot end a session while leaving it active', 403, 'member', stamp(sessionPath('session-2'), {}, ['endedAt']));
+  await commit('cannot delete a task with an active timer', 403, 'lead', remove(timedPath('t2')));
+  await commit('pause releases the timer and ends its session', 200, 'member', ...closeTime('t2', 'session-2'), remove(timerPath));
+  await commit('resume preserves the original start timestamp', 200, 'member', ...startTime('t', 'session-3', false));
+  await get('cross-department user cannot view time entry', 403, 'other', sessionPath('session-3'));
+  await get('owner may review time entries', 200, 'boss', sessionPath('session-3'));
+  await commit('employee cannot edit old recorded time', 403, 'member',
+    write(sessionPath('session-1'), {startedAt: new Date('2020-01-01T00:00:00Z')}, true));
+  await commit('head can stop an assigned employee timer', 200, 'lead', ...closeTime('t', 'session-3', 'Completed'), remove(timerPath));
+  await commit('closed time entries cannot be deleted', 403, 'boss', remove(sessionPath('session-3')));
+  for (const [uid, expected] of [['boss', 200], ['lead', 200], ['member', 200], ['other', 403], ['pending', 403]]) {
+    await query(`${uid} time entries are department scoped`, expected, uid, 'taskTimeEntries', eq('departmentId', 'alpha'));
+  }
+  await commit('seed task assigned to department head', 200, 'seed',
+    write(timedPath('head-task'), {departmentId: 'alpha', assignedUserId: 'lead', status: 'Not Started'}));
+  const headStart = [
+    stamp(sessionPath('head-session'), {projectId: 'alpha-p', taskId: 'head-task', employeeId: 'lead',
+      departmentId: 'alpha', endedAt: null}, ['startedAt'], false),
+    write('taskTimers/lead', {projectId: 'alpha-p', taskId: 'head-task', departmentId: 'alpha', sessionId: 'head-session'}),
+    stamp(timedPath('head-task'), {status: 'Ongoing', activeSessionId: 'head-session', activeTimerUserId: 'lead',
+      timeTrackingStarted: true}, ['actualStartDate', 'lastUpdated']),
+  ];
+  await commit('member cannot start the head timer', 403, 'member', ...headStart);
+  await commit('head starts own assigned task', 200, 'lead', ...headStart);
+  await commit('head completion closes timer atomically', 200, 'lead',
+    ...closeTime('head-task', 'head-session', 'Completed'), remove('taskTimers/lead'));
   await commit('owner can unassign an employee atomically', 200, 'boss',
     remove('memberships/member'), write('users/member', { departmentId: null }, true));
   await get('unassigned employee loses former project access', 403, 'member', 'projects/alpha-p');

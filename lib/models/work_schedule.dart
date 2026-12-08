@@ -7,14 +7,67 @@ class WorkSchedule {
 
   static List<(int, int)> windows(DateTime day) => switch (day.weekday) {
     DateTime.sunday => const [],
-    DateTime.saturday => const [(480, 600), (615, 780)],
-    _ => const [(480, 600), (615, 750), (795, 900), (915, 1020)],
+    DateTime.saturday => const [(8 * 60, 10 * 60), (10 * 60 + 15, 13 * 60)],
+    _ => const [
+      (8 * 60, 10 * 60),
+      (10 * 60 + 15, 12 * 60 + 30),
+      (13 * 60 + 5, 15 * 60),
+      (15 * 60 + 10, 17 * 60),
+    ],
   };
 
   static Duration capacity(DateTime day) => Duration(
     minutes: windows(day)
         .fold(0, (total, window) => total + window.$2 - window.$1),
   );
+
+  static DateTime addWorkingDays(DateTime day, int days) {
+    var result = date(day);
+    while (days > 0) {
+      result = result.add(const Duration(days: 1));
+      if (windows(result).isNotEmpty) days--;
+    }
+    return result;
+  }
+
+  static DateTime atMinute(DateTime day, int minute) =>
+      date(day).add(Duration(minutes: minute)).subtract(offset);
+
+  static bool canSetDeadlineOn(DateTime day, DateTime now) {
+    final hours = windows(day);
+    return hours.isNotEmpty && atMinute(day, hours.last.$2).isAfter(now);
+  }
+
+  static List<int> deadlineMinutes(DateTime day, DateTime now) {
+    final hours = windows(day);
+    if (hours.isEmpty) return [];
+    return [
+      for (final (start, end) in hours)
+        for (var minute = start; minute < end; minute++)
+          if (atMinute(day, minute).isAfter(now)) minute,
+      if (atMinute(day, hours.last.$2).isAfter(now)) hours.last.$2,
+    ];
+  }
+
+  static bool isValidDeadline(DateTime deadline, DateTime now) {
+    if (!deadline.isAfter(now)) return false;
+    final wall = local(deadline);
+    final hours = windows(wall);
+    final minute = wall.hour * 60 + wall.minute;
+    return hours.any((window) => minute >= window.$1 && minute < window.$2) ||
+        (hours.isNotEmpty &&
+            deadline.isAtSameMomentAs(atMinute(wall, hours.last.$2)));
+  }
+
+  static DateTime officeClose(DateTime day) {
+    var workDay = date(day);
+    var hours = windows(workDay);
+    while (hours.isEmpty) {
+      workDay = workDay.add(const Duration(days: 1));
+      hours = windows(workDay);
+    }
+    return atMinute(workDay, hours.last.$2);
+  }
 
   static bool isWorking(DateTime instant) {
     final wall = local(instant);

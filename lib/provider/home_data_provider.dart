@@ -1,5 +1,8 @@
 import '../models/project_stage.dart';
+import '../models/work_review.dart';
 import '../models/task_time_entry.dart';
+import '../models/task_completion.dart';
+import '../services/task_completion_service.dart';
 import '../services/task_time_service.dart';
 
 import 'dart:async';
@@ -31,9 +34,13 @@ class HomeDataProvider extends ChangeNotifier {
 
   final WorkspaceService? workspace;
   StreamSubscription<List<TaskTimeEntry>>? _timeSubscription;
+  StreamSubscription<List<TaskCompletion>>? _completionSubscription;
   List<TaskTimeEntry> timeEntries = const [];
+  List<TaskCompletion> taskCompletions = const [];
   bool timeLoading = false;
   Object? timeError;
+  bool completionsLoading = false;
+  Object? completionsError;
   ProjectStage stageFor(ProjectModel project) =>
       projectStage(project, tasksFor(project.id));
   StreamSubscription<WorkspaceAccess>? _accessSubscription;
@@ -59,6 +66,9 @@ class HomeDataProvider extends ChangeNotifier {
   StreamSubscription<Map<String, List<TaskModel>>>? _taskSubscription;
   StreamSubscription<List<UserModel>>? _userSubscription;
   StreamSubscription<List<UserModel>>? _directorySubscription;
+  StreamSubscription<UserModel?>? _ownerDirectorySubscription;
+  UserModel? _publicOwner;
+  bool _ownerDirectoryChecked = false;
   List<UserModel>? _directoryData;
   Object? _directoryError;
   int _generation = 0;
@@ -88,14 +98,70 @@ class HomeDataProvider extends ChangeNotifier {
                 departmentId != null &&
                 project.departmentId == departmentId);
 
+  bool canChangeProject(ProjectModel project) =>
+      canManageProject(project) ||
+      (userId != null &&
+          userId == project.createdById &&
+          departmentId != null &&
+          departmentId == project.departmentId);
+
+  bool canEditProject(ProjectModel project) =>
+      !projectsLoading &&
+      projectsError == null &&
+      canChangeProject(project) &&
+      stageFor(project) != ProjectStage.finished &&
+      project.review?.pending != true;
+
+  bool canDeleteProject(ProjectModel project) =>
+      !projectsLoading &&
+      projectsError == null &&
+      canChangeProject(project) &&
+      stageFor(project) == ProjectStage.notStarted;
+
   bool canUpdateTask(ProjectModel project, TaskModel task) =>
       userId != null &&
       !isUnassigned &&
+      stageFor(project) != ProjectStage.finished &&
+      project.review?.pending != true &&
+      task.review?.pending != true &&
+      task.review != ReviewState.approved &&
       (canManageProject(project) ||
           (task.assignedUserId == userId &&
               (workspace == null ||
                   (departmentId != null &&
                       project.departmentId == departmentId))));
+
+  bool ownsReviewWork(ProjectModel project, [TaskModel? task]) =>
+      userId != null &&
+      (task == null ? project.createdById : task.assignedUserId) == userId;
+
+  bool canReadReview(ProjectModel project, [TaskModel? task]) =>
+      workspace != null &&
+      (canManageProject(project) || ownsReviewWork(project, task));
+
+  bool canReviewWork(ProjectModel project, [TaskModel? task]) {
+    if (!canReadReview(project, task)) return false;
+    final state = task == null ? project.review : task.review;
+    return isOwner
+        ? state == ReviewState.ownerPending ||
+              (task != null && state == ReviewState.headPending)
+        : canManageProject(project) &&
+              !ownsReviewWork(project, task) &&
+              state == ReviewState.headPending;
+  }
+
+  bool canSubmitReview(ProjectModel project, [TaskModel? task]) {
+    if (workspace == null ||
+        isUnassigned ||
+        stageFor(project) == ProjectStage.finished ||
+        (!ownsReviewWork(project, task) && !(task == null && isOwner)))
+      return false;
+    final state = task == null ? project.review : task.review;
+    if (state != null && state != ReviewState.changesRequested) return false;
+    return task != null
+        ? task.status == 'Ongoing' && project.review?.pending != true
+        : isCompleted(project);
+  }
 
   bool get isUnassigned =>
       workspace != null && access != null && !isOwner && departmentId == null;
@@ -104,6 +170,15 @@ class HomeDataProvider extends ChangeNotifier {
   Iterable<UserModel> get users => isUnassigned
       ? (_directoryData ?? const [])
       : (_userData?.values ?? const []);
+  Iterable<UserModel> get people sync* {
+    yield* users;
+    final ownerId = access?.ownerUid;
+    if (ownerId != null && !users.any((user) => user.id == ownerId)) {
+      yield _publicOwner ??
+          UserModel.fromJson({'id': ownerId, 'name': 'Workspace owner'});
+    }
+  }
+
   bool get usersLoading => isUnassigned
       ? _directoryData == null && _directoryError == null
       : _userData == null && _userError == null;
@@ -119,7 +194,8 @@ class HomeDataProvider extends ChangeNotifier {
           ? 'Your account profile is missing.'
           : null);
 
-  UserModel? userById(String? id) => _userData?[id];
+  UserModel? userById(String? id) =>
+      _userData?[id] ?? (id == _publicOwner?.id ? _publicOwner : null);
   int? avatarColor(String? id) => _avatarColors[id];
   List<TaskModel> tasksFor(String? projectId) =>
       _taskData?[projectId] ?? const [];
@@ -149,8 +225,9 @@ class HomeDataProvider extends ChangeNotifier {
       userId != null &&
       tasksFor(project.id).any((task) => task.assignedUserId == userId);
 
-  void _setSession(User? user) {
-    if (authReady && user?.uid == userId && user?.email == email) return;
+  void _setSession(User? user, {bool force = false}) {
+    if (!force && authReady && user?.uid == userId && user?.email == email)
+      return;
     access = null;
     accessError = null;
     _accessSubscription?.cancel();
@@ -187,8 +264,13 @@ class HomeDataProvider extends ChangeNotifier {
                 _watchTasks();
                 _watchDepartmentLabels(next);
                 _watchTime(next);
+                _watchCompletions(next);
               }
-              if (isUnassigned) _watchDirectory();
+              if (isUnassigned) {
+                _watchDirectory();
+              } else if (!next.owner && next.ownerUid != null) {
+                _watchOwnerDirectory(next.ownerUid!);
+              }
               notifyListeners();
             },
             onError: (Object error) {
@@ -238,8 +320,10 @@ class HomeDataProvider extends ChangeNotifier {
     timeLoading = true;
     timeError = null;
     _timeSubscription = _listen(
-      TaskTimeService(workspace!.db)
-          .watch(departmentId: next.owner ? null : next.departmentId),
+      TaskTimeService(workspace!.db).watch(
+        departmentId: next.owner ? null : next.departmentId,
+        employeeId: next.owner || next.head ? null : userId,
+      ),
       (entries) {
         timeEntries = entries;
         timeLoading = false;
@@ -258,7 +342,38 @@ class HomeDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _watchCompletions(WorkspaceAccess next) {
+    _completionSubscription?.cancel();
+    completionsLoading = true;
+    completionsError = null;
+    _completionSubscription = _listen(
+      TaskCompletionService(workspace!.db).watch(
+        departmentId: next.owner ? null : next.departmentId,
+        employeeId: next.owner || next.head ? null : userId,
+      ),
+      (records) {
+        taskCompletions = records;
+        completionsLoading = false;
+        completionsError = null;
+      },
+      (error) {
+        completionsLoading = false;
+        completionsError = error;
+      },
+    );
+  }
+
+  void retryCompletions() {
+    if (workspace == null || access == null || completionsError == null) return;
+    _watchCompletions(access!);
+    notifyListeners();
+  }
+
   void retry() {
+    if (accessError != null && userId != null) {
+      _setSession(_session.value.user, force: true);
+      return;
+    }
     if (userId == null ||
         (projectsError == null && profileError == null && usersError == null))
       return;
@@ -282,15 +397,24 @@ class HomeDataProvider extends ChangeNotifier {
     _departmentLabels = {};
     _timeSubscription?.cancel();
     _timeSubscription = null;
+    _completionSubscription?.cancel();
+    _completionSubscription = null;
     timeEntries = const [];
+    taskCompletions = const [];
     timeLoading = false;
     timeError = null;
+    completionsLoading = false;
+    completionsError = null;
     departmentsLoading = true;
     departmentsError = null;
     _directorySubscription?.cancel();
     _directorySubscription = null;
     _directoryData = null;
     _directoryError = null;
+    _ownerDirectorySubscription?.cancel();
+    _ownerDirectorySubscription = null;
+    _publicOwner = null;
+    _ownerDirectoryChecked = false;
   }
 
   StreamSubscription<T> _listen<T>(
@@ -354,6 +478,14 @@ class HomeDataProvider extends ChangeNotifier {
     }, (error) => _directoryError = error);
   }
 
+  void _watchOwnerDirectory(String uid) {
+    _ownerDirectorySubscription = _listen(
+      _users.watchDirectoryProfile(uid),
+      (owner) => _publicOwner = owner,
+      (_) => _publicOwner = null,
+    );
+  }
+
   void _watchUsers() {
     _userSubscription?.cancel();
     if (user == null) _userData = null;
@@ -370,6 +502,15 @@ class HomeDataProvider extends ChangeNotifier {
       final authUser = _session.value.user;
       final profile = user;
       final verifiedEmail = authUser?.email;
+      if (isOwner &&
+          !_ownerDirectoryChecked &&
+          profile != null &&
+          profile.name.trim().isNotEmpty) {
+        _ownerDirectoryChecked = true;
+        unawaited(
+          _users.ensureDirectoryEntry(profile).catchError((Object _) {}),
+        );
+      }
       if (workspace != null &&
           profile != null &&
           verifiedEmail != null &&

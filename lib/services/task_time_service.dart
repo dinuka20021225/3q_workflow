@@ -1,15 +1,21 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/task_time_entry.dart';
+import '../models/work_review.dart';
 
 class TaskTimeService {
   const TaskTimeService(this.db);
   final FirebaseFirestore db;
 
-  Stream<List<TaskTimeEntry>> watch({String? departmentId}) {
+  Stream<List<TaskTimeEntry>> watch({
+    String? departmentId,
+    String? employeeId,
+  }) {
     Query<Map<String, dynamic>> query = db.collection('taskTimeEntries');
     if (departmentId != null)
       query = query.where('departmentId', isEqualTo: departmentId);
+    if (employeeId != null)
+      query = query.where('employeeId', isEqualTo: employeeId);
     return query.snapshots().map(
       (snapshot) => snapshot.docs
           .map((doc) => TaskTimeEntry.fromMap(doc.id, doc.data()))
@@ -33,6 +39,9 @@ class TaskTimeService {
         throw StateError('You can only start tasks assigned to you.');
       if (target['status'] == 'Completed')
         throw StateError('Reopen this task before starting it.');
+      if (ReviewState.read(target['reviewStatus'])?.pending == true) {
+        throw StateError('This task is waiting for review.');
+      }
       final departmentId = target['departmentId'];
       if (departmentId is! String)
         throw StateError(

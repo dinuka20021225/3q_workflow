@@ -79,12 +79,13 @@ class WorkspaceService {
     });
   }
 
-  Future<void> createDepartment(String name) async {
-    await departments.add({
+  Future<String> createDepartment(String name) async {
+    final department = await departments.add({
       'name': name.trim(),
       'headUid': null,
       'archived': false,
     });
+    return department.id;
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> pendingUsers() =>

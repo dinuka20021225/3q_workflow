@@ -47,6 +47,7 @@ const query = (label, expected, uid, collectionId, where, allDescendants = false
     from: [{ collectionId, allDescendants }], ...(where ? { where } : {}),
   } });
 const eq = (fieldPath, value) => ({ fieldFilter: { field: { fieldPath }, op: 'EQUAL', value: field(value) } });
+const and = (...filters) => ({ compositeFilter: { op: 'AND', filters } });
 const profile = (uid, departmentId = null) => write(`users/${uid}`, {
   name: uid, email: `${uid}@example.test`, departmentId, isAdmin: false,
 });
@@ -186,9 +187,48 @@ const assigned = (uid, departmentId) => [
   await get('owner may review time entries', 200, 'boss', sessionPath('session-3'));
   await commit('employee cannot edit old recorded time', 403, 'member',
     write(sessionPath('session-1'), {startedAt: new Date('2020-01-01T00:00:00Z')}, true));
-  await commit('head can stop an assigned employee timer', 200, 'lead', ...closeTime('t', 'session-3', 'Completed'), remove(timerPath));
+  const completionPath = 'taskCompletions/member-finish';
+  const completedTask = {projectId: 'alpha-p', taskId: 't', departmentId: 'alpha', employeeId: 'member', title: ''};
+  await commit('member cannot write an unattached completion', 403, 'member',
+    stamp(completionPath, completedTask, ['completedAt'], false));
+  const review = (path, id, state, action, actorId, fields = {}, timestamps = [], comment = null, timeField = 'lastUpdated') => [
+    stamp(path, {reviewStatus: state, reviewEventId: id, ...fields}, [timeField, ...timestamps]),
+    stamp(path + '/reviewEvents/' + id, {action, actorId, comment}, ['at'], false),
+  ];
+  const memberTask = timedPath('t');
+  await commit('member submits and closes the running timer atomically', 200, 'member',
+    stamp(sessionPath('session-3'), {}, ['endedAt']), remove(timerPath),
+    ...review(memberTask, 'submitted', 'headPending', 'submitted', 'member',
+      {activeSessionId: null, activeTimerUserId: null}));
+  await commit('head can approve but cannot finish a task', 403, 'lead',
+    ...review(memberTask, 'premature', 'approved', 'ownerApprovedDirectly', 'lead',
+      {status: 'Completed', completionEventId: 'member-finish'}, ['actualEndDate']),
+    stamp(completionPath, completedTask, ['completedAt'], false));
+  await commit('head can return work with a comment', 200, 'lead',
+    ...review(memberTask, 'returned', 'changesRequested', 'changesRequested', 'lead', {}, [], 'Update the artwork.'));
+  await get('the assignee can read review feedback', 200, 'member', memberTask + '/reviewEvents/returned');
+  await get('coworkers cannot read private feedback', 403, 'recruit', memberTask + '/reviewEvents/returned');
+  await commit('member can resubmit after changes', 200, 'member',
+    ...review(memberTask, 'resubmitted', 'headPending', 'submitted', 'member'));
+  await commit('owner can approve directly and record final completion', 200, 'boss',
+    ...review(memberTask, 'direct', 'approved', 'ownerApprovedDirectly', 'boss',
+      {status: 'Completed', completionEventId: 'member-finish'}, ['actualEndDate']),
+    stamp(completionPath, completedTask, ['completedAt'], false));
+  await commit('review event is immutable', 403, 'boss',
+    write(memberTask + '/reviewEvents/direct', {comment: 'Changed'}, true));
+  await commit('review event requires a state transition', 403, 'boss',
+    stamp(memberTask + '/reviewEvents/extra', {action: 'ownerApproved', actorId: 'boss', comment: null}, ['at'], false));
+  await get('member can read their completion', 200, 'member', completionPath);
+  await get('head can read department completion', 200, 'lead', completionPath);
+  await get('other department cannot read completion', 403, 'other', completionPath);
+  await commit('completed event is immutable', 403, 'boss', remove(completionPath));
+  await query('member cannot list all department completions', 403, 'member', 'taskCompletions', eq('departmentId', 'alpha'));
+  const ownAlpha = and(eq('departmentId', 'alpha'), eq('employeeId', 'member'));
+  await query('member can list own completions', 200, 'member', 'taskCompletions', ownAlpha);
+  await query('member can list own time entries', 200, 'member', 'taskTimeEntries', ownAlpha);
+  await query('head can list department completions', 200, 'lead', 'taskCompletions', eq('departmentId', 'alpha'));
   await commit('closed time entries cannot be deleted', 403, 'boss', remove(sessionPath('session-3')));
-  for (const [uid, expected] of [['boss', 200], ['lead', 200], ['member', 200], ['other', 403], ['pending', 403]]) {
+  for (const [uid, expected] of [['boss', 200], ['lead', 200], ['member', 403], ['other', 403], ['pending', 403]]) {
     await query(`${uid} time entries are department scoped`, expected, uid, 'taskTimeEntries', eq('departmentId', 'alpha'));
   }
   await commit('seed task assigned to department head', 200, 'seed',
@@ -202,8 +242,98 @@ const assigned = (uid, departmentId) => [
   ];
   await commit('member cannot start the head timer', 403, 'member', ...headStart);
   await commit('head starts own assigned task', 200, 'lead', ...headStart);
-  await commit('head completion closes timer atomically', 200, 'lead',
-    ...closeTime('head-task', 'head-session', 'Completed'), remove('taskTimers/lead'));
+  await get('member cannot get another employee’s time', 403, 'member', sessionPath('head-session'));
+  await commit('head submits own work directly to owner and closes timer', 200, 'lead',
+    stamp(sessionPath('head-session'), {}, ['endedAt']), remove('taskTimers/lead'),
+    ...review(timedPath('head-task'), 'head-submitted', 'ownerPending', 'submitted', 'lead',
+      {activeSessionId: null, activeTimerUserId: null}));
+  await commit('owner approves head task', 200, 'boss',
+    ...review(timedPath('head-task'), 'head-approved', 'approved', 'ownerApproved', 'boss',
+      {status: 'Completed', completionEventId: 'head-finish'}, ['actualEndDate']),
+    stamp('taskCompletions/head-finish', {...completedTask, taskId: 'head-task', employeeId: 'lead'}, ['completedAt'], false));
+  const reviewedProject = 'projects/project-for-review';
+  await commit('seed reviewed project and completed tasks', 200, 'seed',
+    write(reviewedProject, {departmentId: 'alpha', createdById: 'lead', reviewRequired: true, isCompleted: false}),
+    write(reviewedProject + '/tasks/task', {departmentId: 'alpha', assignedUserId: 'lead', status: 'Completed'}));
+  await commit('head submits project to owner', 200, 'lead',
+    ...review(reviewedProject, 'project-submitted', 'ownerPending', 'submitted', 'lead',
+      {reviewRequired: true, isCompleted: false, completedDate: null}, [], null, 'updatedAt'));
+  await commit('pending project is locked', 403, 'lead',
+    write(reviewedProject, {projectName: 'changed'}, true));
+  await commit('owner records project final approval time', 200, 'boss',
+    ...review(reviewedProject, 'project-approved', 'approved', 'ownerApproved', 'boss',
+      {reviewRequired: true, isCompleted: true}, ['completedDate'], null, 'updatedAt'));
+  await get('head can read project approval', 200, 'lead', reviewedProject + '/reviewEvents/project-approved');
+  const authoredProject = 'projects/authored';
+  const authoredTask = authoredProject + '/tasks/current';
+  const authoredTime = sessionPath('authored-session');
+  await commit('seed an authored project with a running task', 200, 'seed',
+    write(authoredProject, {departmentId: 'alpha', createdById: 'recruit', projectName: 'Original'}),
+    write(authoredTask, {departmentId: 'alpha', assignedUserId: 'member', status: 'Ongoing',
+      activeSessionId: 'authored-session', activeTimerUserId: 'member'}),
+    stamp(authoredTime, {projectId: 'authored', taskId: 'current', employeeId: 'member',
+      departmentId: 'alpha', endedAt: null}, ['startedAt'], false),
+    write(timerPath, {projectId: 'authored', taskId: 'current', departmentId: 'alpha', sessionId: 'authored-session'}));
+  await commit('same-department creator may edit details and urgency', 200, 'recruit',
+    write(authoredProject, {projectName: 'Renamed', projectDescription: '', isUrgent: true}, true));
+  const deadlineAt = new Date('2026-12-07T11:30:00Z');
+  await commit('same-department creator can set the project deadline', 200, 'recruit',
+    write(authoredProject, {deadlineAt}, true));
+  await commit('same-department creator cannot store an invalid deadline', 403, 'recruit',
+    write(authoredProject, {deadlineAt: 'invalid'}, true));
+  await commit('another member cannot change the project deadline', 403, 'member',
+    write(authoredProject, {deadlineAt: null}, true));
+  await commit('same-department creator can clear the project deadline', 200, 'recruit',
+    write(authoredProject, {deadlineAt: null}, true));
+  await get('creator can read a lock for a task in their project', 200, 'recruit', timerPath);
+  await get('cross-department employee cannot read that task lock', 403, 'other', timerPath);
+  await commit('another member cannot change urgency', 403, 'member',
+    write(authoredProject, {isUrgent: false}, true));
+  await commit('same-department creator cannot change project ownership', 403, 'recruit',
+    write(authoredProject, {createdById: 'member'}, true));
+  await commit('same-department creator cannot rewrite project stage', 403, 'recruit',
+    write(authoredProject, {isCompleted: true}, true));
+  await commit('another member cannot delete this project', 403, 'member', remove(authoredProject));
+  await commit('creator cannot end a timer while retaining its task', 403, 'recruit',
+    stamp(authoredTime, {}, ['endedAt']), remove(timerPath));
+  await commit('creator cannot delete the running task without closing time', 403, 'recruit',
+    remove(authoredTask));
+  await commit('creator can atomically delete a running task and close its timer', 200, 'recruit',
+    stamp(authoredTime, {}, ['endedAt']), remove(timerPath), remove(authoredTask));
+  const authoredPlan = authoredProject + '/tasks/plan';
+  const day = new Date('2026-12-07T00:00:00Z');
+  const taskPlan = {departmentId: 'alpha', title: 'Plan', startDate: day, endDate: day,
+    assignedUserId: 'member', assignedUserName: 'Member', actualEndDate: null, status: 'Not Started'};
+  await commit('same-department creator can add a planned task', 200, 'recruit',
+    write(authoredPlan, taskPlan), write(authoredProject, {isUrgent: false}, true));
+  await commit('creator cannot create a completed task in the editor', 403, 'recruit',
+    write(authoredProject + '/tasks/forged', {...taskPlan, status: 'Completed'}));
+  await commit('another member cannot edit the planned dates', 403, 'member',
+    write(authoredPlan, {startDate: day, title: 'Other plan'}, true));
+  await commit('creator cannot assign a cross-department employee', 403, 'recruit',
+    write(authoredPlan, {assignedUserId: 'other'}, true));
+  await commit('creator can edit planned dates and title', 200, 'recruit',
+    write(authoredPlan, {startDate: day, endDate: new Date('2026-12-08T00:00:00Z'), title: 'New plan'}, true));
+  await commit('creator cannot edit another employee’s task status', 403, 'recruit',
+    write(authoredPlan, {status: 'Completed'}, true));
+  const planTimer = sessionPath('authored-plan-session');
+  await commit('seed a running timer on the planned task', 200, 'seed',
+    write(authoredPlan, {status: 'Ongoing', activeSessionId: 'authored-plan-session', activeTimerUserId: 'member'}, true),
+    stamp(planTimer, {projectId: 'authored', taskId: 'plan', employeeId: 'member',
+      departmentId: 'alpha', endedAt: null}, ['startedAt'], false),
+    write(timerPath, {projectId: 'authored', taskId: 'plan', departmentId: 'alpha', sessionId: 'authored-plan-session'}));
+  await commit('creator cannot reassign a running task without closing its timer', 403, 'recruit',
+    write(authoredPlan, {assignedUserId: 'lead', activeSessionId: null, activeTimerUserId: null}, true));
+  await commit('creator can reassign a task and close its timer atomically', 200, 'recruit',
+    write(authoredPlan, {assignedUserId: 'lead', activeSessionId: null, activeTimerUserId: null}, true),
+    stamp(planTimer, {}, ['endedAt']), remove(timerPath));
+  await commit('same-department creator can remove a planned task', 200, 'recruit', remove(authoredPlan));
+  await commit('same-department creator can delete their project', 200, 'recruit', remove(authoredProject));
+  await commit('seed a project owned by a transferred creator', 200, 'seed',
+    write(authoredProject, {departmentId: 'alpha', createdById: 'other', projectName: 'Transferred'}));
+  await commit('transferred creator cannot change the project', 403, 'other',
+    write(authoredProject, {isUrgent: true}, true));
+  await commit('transferred creator cannot delete the project', 403, 'other', remove(authoredProject));
   await commit('owner can unassign an employee atomically', 200, 'boss',
     remove('memberships/member'), write('users/member', { departmentId: null }, true));
   await get('unassigned employee loses former project access', 403, 'member', 'projects/alpha-p');

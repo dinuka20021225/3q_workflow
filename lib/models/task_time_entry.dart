@@ -30,4 +30,13 @@ class TaskTimeEntry {
       startedAt == null
       ? Duration.zero
       : WorkSchedule.between(startedAt!, endedAt ?? now, day: day);
+
+  static Duration totalWorkingTime(
+    Iterable<TaskTimeEntry> entries, {
+    DateTime? day,
+    required DateTime now,
+  }) => entries.fold(
+    Duration.zero,
+    (total, entry) => total + entry.workingTime(day: day, now: now),
+  );
 }

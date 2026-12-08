@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/models/user_model.dart';
 
 import 'user_avatar.dart';
@@ -20,15 +19,17 @@ class CustomDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final headerText = TextStyle(color: colors.onPrimary);
     return Drawer(
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
           UserAccountsDrawerHeader(
-            accountName: Text(user.name),
-            accountEmail: Text(user.email),
+            accountName: Text(user.name, style: headerText),
+            accountEmail: Text(user.email, style: headerText),
             currentAccountPicture: UserAvatar.forUser(user, radius: 36),
-            decoration: BoxDecoration(color: AppColors.primaryColor),
+            decoration: BoxDecoration(color: colors.primary),
           ),
           if (onProfileTap != null)
             ListTile(

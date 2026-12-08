@@ -1,34 +1,44 @@
-import 'package:_3q_workflow/widgets/appearance_button.dart';
-
-import '../../widgets/focus_panel.dart';
-
-import 'package:_3q_workflow/constants/app_colors.dart';
-import 'package:_3q_workflow/constants/app_text_style.dart';
-import 'package:_3q_workflow/models/user_model.dart';
-import 'package:_3q_workflow/provider/home_data_provider.dart';
-import 'package:_3q_workflow/routers/route_paths.dart';
-import 'package:_3q_workflow/services/auth_service.dart';
-import 'package:_3q_workflow/widgets/custom_text_button.dart';
-import 'package:_3q_workflow/widgets/home_page_drawer.dart';
-import 'package:_3q_workflow/widgets/project_card.dart';
-import 'package:_3q_workflow/widgets/user_avatar.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-class HomePage extends StatelessWidget {
+import '../../models/personal_project_work.dart';
+import '../../models/user_model.dart';
+import '../../provider/home_data_provider.dart';
+import '../../services/auth_service.dart';
+import '../../widgets/home_my_work.dart';
+import '../../widgets/home_page_drawer.dart';
+import '../../widgets/home_recent_projects.dart';
+import '../../widgets/home_team_overview.dart';
+import '../../widgets/project_deadline_clock.dart';
+import '../../widgets/user_avatar.dart';
+import '../../widgets/loading_status.dart';
+
+import 'reviews_page.dart';
+
+class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
-  Future<void> _signOut(BuildContext context) async {
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  bool _signingOut = false;
+
+  Future<void> _signOut() async {
+    if (_signingOut) return;
+    setState(() => _signingOut = true);
     try {
       await AuthService().signOut();
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to sign out: $error')));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not sign out. Try again.')),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
     }
   }
 
@@ -37,27 +47,22 @@ class HomePage extends StatelessWidget {
     final data = context.watch<HomeDataProvider>();
     final user = data.user;
     final error = data.accessError ?? data.profileError ?? data.projectsError;
+    final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        actions: const [AppearanceButton()],
-        toolbarHeight:
-            56 +
-            (MediaQuery.textScalerOf(context).scale(40) - 40).clamp(0, 140),
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: user == null ? _buildLoadingHeader() : _buildHeader(user),
-      ),
+      backgroundColor: theme.brightness == Brightness.light
+          ? const Color(0xFFF6F8F7)
+          : theme.scaffoldBackgroundColor,
       drawer: user == null
           ? null
           : CustomDrawer(
               user: user,
-              onSignOut: () => _signOut(context),
+              onSignOut: _signOut,
               onProfileTap: () => context.push('/profile'),
               additionalTiles: [
                 if (data.workspace != null && data.isAdmin)
                   Builder(
                     builder: (drawerContext) => ListTile(
-                      leading: const Icon(Icons.groups),
+                      leading: const Icon(Icons.groups_outlined),
                       title: const Text('Departments'),
                       onTap: () {
                         Scaffold.of(drawerContext).closeDrawer();
@@ -67,229 +72,180 @@ class HomePage extends StatelessWidget {
                   ),
               ],
             ),
-      body: error != null
-          ? Center(
+      body: _signingOut
+          ? const LoadingStatus('Signing out…')
+          : SafeArea(
+              bottom: false,
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Unable to load your dashboard: $error'),
-                  if (data.accessError == null)
-                    TextButton(
-                      onPressed: data.retry,
-                      child: const Text('Retry'),
-                    ),
-                  TextButton(
-                    onPressed: () => _signOut(context),
-                    child: const Text('Sign Out'),
+                  if (user != null) _WorkspaceHeader(user: user),
+                  Expanded(
+                    child: error != null
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('Could not load your workspace.'),
+                                if (data.accessError == null)
+                                  TextButton(
+                                    onPressed: data.retry,
+                                    child: const Text('Retry'),
+                                  )
+                                else
+                                  TextButton(
+                                    onPressed: _signOut,
+                                    child: const Text('Sign out'),
+                                  ),
+                              ],
+                            ),
+                          )
+                        : user == null || data.projectsLoading
+                        ? const LoadingStatus('Loading workspace…')
+                        : ProjectDeadlineClock(
+                            builder: (context, now) =>
+                                _workspace(context, data, now),
+                          ),
                   ),
                 ],
               ),
-            )
-          : user == null || data.projectsLoading
-          ? const Center(child: CircularProgressIndicator())
-          : data.isUnassigned
-          ? const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Your dashboard will show projects and tasks once you join a department.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            )
-          : _buildBody(context, data),
+            ),
     );
   }
 
-  // Header while loading
-  Widget _buildLoadingHeader() {
-    return Row(
-      children: [
-        CircleAvatar(
-          backgroundColor: AppColors.primaryColor.withValues(alpha: 0.5),
-          child: const Icon(Icons.person, color: Colors.white),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "Loading...",
-                style: AppTextStyle.headline2,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              Text(
-                "Please wait...",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.bodyText2.copyWith(
-                  color: AppColors.greyColor,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+  Widget _workspace(BuildContext context, HomeDataProvider data, DateTime now) {
+    final work = personalProjectWork(
+      projects: data.projects,
+      tasksFor: data.tasksFor,
+      userId: data.user!.id,
+      now: now,
     );
-  }
-
-  // Header with user info
-  Widget _buildHeader(UserModel user) {
-    return Row(
-      children: [
-        UserAvatar.forUser(
-          user,
-          backgroundColor: AppColors.primaryColor.withValues(alpha: 0.2),
-          foregroundColor: Colors.black54,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "Hi, ${user.name}",
-                style: AppTextStyle.headline2,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              Text(
-                "3Q Workflow",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.bodyText2.copyWith(
-                  color: AppColors.greyColor,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // Main body content
-  Widget _buildBody(BuildContext context, HomeDataProvider data) {
-    final ongoingProjects = data.projects
-        .where((project) => !data.isCompleted(project))
-        .take(3)
-        .toList();
-
+    final manager = data.isOwner || data.access?.head == true;
+    final showPersonal =
+        work.projects.isNotEmpty || (!manager && work.running == null);
+    final runningEntry = data.timeEntries
+        .where((entry) => entry.id == work.running?.task.activeSessionId)
+        .firstOrNull;
+    final title = Theme.of(context).textTheme.headlineLarge
+        ?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -1.15);
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            MaterialLocalizations.of(context).formatFullDate(DateTime.now()),
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Workspace',
-            style: Theme.of(context).textTheme.displaySmall
-                ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -1.4),
-          ),
-          const SizedBox(height: 16),
-          if (data.workspace != null) ...[
-            FocusPanel(
-              icon: Icons.checklist_rounded,
-              title: data.isOwner ? 'Team progress' : 'Today’s Work',
-              description: data.isOwner
-                  ? 'See daily task activity and working time by department.'
-                  : 'Start assigned tasks and see your daily activity automatically.',
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.mint,
-                      foregroundColor: AppColors.indigo,
-                    ),
-                    onPressed: () => context.go('/today'),
-                    icon: const Icon(Icons.arrow_forward_rounded),
-                    label: Text(data.isOwner ? 'View progress' : 'My tasks'),
-                  ),
-                  if (!data.isOwner && data.departmentId != null)
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Color(0x80FFFFFF)),
-                      ),
-                      onPressed: () => context.push('/team-today'),
-                      child: const Text('Department activity'),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-          ],
-          // Recent Projects Section
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+      padding: const EdgeInsets.fromLTRB(16, 9, 16, 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 740),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text("Recent Projects", style: AppTextStyle.headline2),
-              ),
-              const SizedBox(width: 8),
-              CustomTextButton(
-                text: "See All",
-                onPressed: () => context.go('/ongoing'),
-              ),
+              Text('Workspace', style: title),
+              const SizedBox(height: 16),
+              if (data.isUnassigned)
+                const ListTile(
+                  leading: Icon(Icons.groups_outlined),
+                  title: Text('Department assignment pending'),
+                  subtitle: Text(
+                    'Your dashboard will show projects and tasks once you join a department.',
+                  ),
+                )
+              else ...[
+                if (work.running case final running?) ...[
+                  HomeRunningTask(work: running, entry: runningEntry),
+                  const SizedBox(height: 16),
+                ],
+                if (data.workspace != null) ReviewQueueLink(session: data),
+                if (showPersonal) ...[
+                  HomeMyWork(
+                    projects: work.projects.take(3).toList(),
+                    counts: work.counts,
+                    now: now,
+                  ),
+                  if (manager) const SizedBox(height: 20),
+                ],
+                if (manager)
+                  HomeTeamOverview(
+                    data: data,
+                    now: now,
+                    highlight: work.running == null,
+                  ),
+                HomeRecentProjects(
+                  data: data,
+                  highlightedProjectIds: {
+                    if (work.running case final running?) running.project.id!,
+                    for (final item in work.projects.take(3)) item.project.id!,
+                  },
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 12),
-
-          if (ongoingProjects.isEmpty)
-            _buildEmptyProjects()
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: ongoingProjects.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 16),
-              itemBuilder: (context, index) {
-                final project = ongoingProjects[index];
-                final tasks = data.tasksFor(project.id);
-
-                return ProjectCard(
-                  project: project,
-                  tasks: tasks,
-                  isAdmin: false,
-                  createdAt: project.createdAt,
-                  showCompletedDate: false,
-                  onTap: () => context.push(projectLocation(project.id!)),
-                );
-              },
-            ),
-        ],
+        ),
       ),
     );
   }
+}
 
-  // Empty state for projects
-  Widget _buildEmptyProjects() {
+class _WorkspaceHeader extends StatelessWidget {
+  const _WorkspaceHeader({required this.user});
+
+  final UserModel user;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Center(
-      child: Column(
-        children: [
-          FaIcon(
-            FontAwesomeIcons.clipboardList,
-            size: 60,
-            color: AppColors.greyColor.withValues(alpha: 0.5),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 746),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(9, 8, 16, 8),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: 'Open menu',
+                onPressed: () => Scaffold.of(context).openDrawer(),
+                icon: const Icon(Icons.menu_rounded),
+              ),
+              const SizedBox(width: 5),
+              UserAvatar.forUser(user, radius: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Hi, ${user.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.32,
+                      ),
+                    ),
+                    Text(
+                      '3Q Workflow',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: 'Account settings',
+                onPressed: () => context.push('/profile'),
+                style: IconButton.styleFrom(
+                  backgroundColor: colors.surfaceContainerHigh,
+                  foregroundColor: colors.onSurface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: const Icon(Icons.settings_outlined, size: 22),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Text("No ongoing projects", style: AppTextStyle.headline3),
-          const SizedBox(height: 5),
-          Text(
-            "You're all caught up for now.",
-            style: AppTextStyle.bodyText2.copyWith(color: AppColors.greyColor),
-          ),
-        ],
+        ),
       ),
     );
   }

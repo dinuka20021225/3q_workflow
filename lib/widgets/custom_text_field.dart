@@ -1,4 +1,3 @@
-import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:material_ui/material_ui.dart';
 
 class CustomTextFormField extends StatelessWidget {
@@ -9,6 +8,7 @@ class CustomTextFormField extends StatelessWidget {
   final TextInputType keyboardType;
   final String? Function(String?)? validator;
   final int? maxLines;
+  final bool enabled;
   const CustomTextFormField({
     super.key,
     required this.hintText,
@@ -17,16 +17,19 @@ class CustomTextFormField extends StatelessWidget {
     required this.keyboardType,
     this.validator,
     this.maxLines,
+    this.enabled = true,
     required this.label,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Container(
       margin: EdgeInsets.symmetric(vertical: 8),
       child: TextFormField(
         maxLines: maxLines ?? 1,
         controller: controller,
+        enabled: enabled,
         obscureText: obscureText,
         keyboardType: keyboardType,
         validator: validator,
@@ -40,11 +43,11 @@ class CustomTextFormField extends StatelessWidget {
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFD1D9E3)),
+            borderSide: BorderSide(color: colors.outlineVariant),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(width: 1, color: AppColors.primaryColor),
+            borderSide: BorderSide(width: 1, color: colors.primary),
           ),
           contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           filled: true,

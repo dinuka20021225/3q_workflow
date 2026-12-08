@@ -11,11 +11,7 @@ class MainPage extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
 
   static const _destinations = [
-    (
-      label: 'Home',
-      icon: Icons.space_dashboard_outlined,
-      selected: Icons.space_dashboard_rounded,
-    ),
+    (label: 'Home', icon: Icons.home_outlined, selected: Icons.home_rounded),
     (
       label: 'Projects',
       icon: Icons.folder_outlined,
@@ -62,7 +58,7 @@ class MainPage extends StatelessWidget {
             ),
           ),
         ),
-        if (session.isUnassigned)
+        if (session.isUnassigned && selected != 0)
           const Padding(
             padding: EdgeInsets.fromLTRB(12, 8, 12, 8),
             child: Text(
@@ -103,27 +99,104 @@ class MainPage extends StatelessWidget {
           ? null
           : DecoratedBox(
               decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: colors.outlineVariant)),
+                border: Border(
+                  top: BorderSide(
+                    color: colors.outlineVariant.withValues(alpha: 0.48),
+                  ),
+                ),
               ),
               child: NavigationBar(
-                height: 70,
+                height: 65,
+                backgroundColor: colors.surface,
                 surfaceTintColor: Colors.transparent,
-                indicatorColor: colors.secondaryContainer,
+                indicatorColor: Colors.transparent,
+                labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                 animationDuration: MediaQuery.disableAnimationsOf(context)
                     ? Duration.zero
-                    : const Duration(milliseconds: 220),
+                    : const Duration(milliseconds: 160),
                 selectedIndex: selected,
                 onDestinationSelected: navigate,
                 destinations: [
                   for (final item in _destinations)
                     NavigationDestination(
-                      icon: Icon(item.icon, color: colors.onSurfaceVariant),
-                      selectedIcon: Icon(item.selected, color: colors.primary),
+                      icon: _WorkspaceDestination(
+                        icon: item.icon,
+                        label: item.label,
+                      ),
+                      selectedIcon: _WorkspaceDestination(
+                        icon: item.selected,
+                        label: item.label,
+                        selected: true,
+                      ),
                       label: item.label,
                     ),
                 ],
               ),
             ),
+    );
+  }
+}
+
+class _WorkspaceDestination extends StatelessWidget {
+  const _WorkspaceDestination({
+    required this.icon,
+    required this.label,
+    this.selected = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final foreground = selected
+        ? colors.onPrimaryContainer
+        : colors.onSurfaceVariant;
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: SizedBox(
+          width: 66,
+          height: 54,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: selected
+                  ? theme.brightness == Brightness.dark
+                        ? colors.primaryContainer
+                        : const Color(0xFFD9F3E8)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(5),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 22, color: foreground),
+                  const SizedBox(height: 2),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: foreground,
+                          fontWeight: selected
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,4 +1,3 @@
-import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:material_ui/material_ui.dart';
 
 class CustomTextButton extends StatelessWidget {
@@ -16,11 +15,9 @@ class CustomTextButton extends StatelessWidget {
       onPressed: onPressed,
       child: Text(
         text,
-        style: TextStyle(
+        style: const TextStyle(
           fontSize: 16,
-          color: AppColors.primaryColor,
           decoration: TextDecoration.underline,
-          decorationColor: AppColors.primaryColor,
         ),
       ),
     );

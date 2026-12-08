@@ -1,4 +1,5 @@
 import 'date_value.dart';
+import 'work_review.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -12,9 +13,18 @@ class TaskModel {
   final String? assignedUserName;
   final DateTime? actualEndDate;
   final DateTime? actualStartDate;
+  final DateTime? lastUpdated;
   final String? activeSessionId;
   final String? activeTimerUserId;
   final bool timeTrackingStarted;
+  final ReviewState? review;
+  final String? reviewEventId;
+
+  bool get canWork => status != 'Completed' && review?.pending != true;
+  bool get reviewLocked =>
+      review?.pending == true || review == ReviewState.approved;
+  String get visibleStatus =>
+      review != null && review != ReviewState.approved ? review!.label : status;
 
   TaskModel({
     this.id,
@@ -26,9 +36,12 @@ class TaskModel {
     this.assignedUserName,
     this.actualEndDate,
     this.actualStartDate,
+    this.lastUpdated,
     this.activeSessionId,
     this.activeTimerUserId,
     this.timeTrackingStarted = false,
+    this.review,
+    this.reviewEventId,
   });
 
   static String normalizeStatus(String? value) {
@@ -67,9 +80,12 @@ class TaskModel {
       assignedUserName: json['assignedUserName'],
       actualEndDate: dateValue(json['actualEndDate']),
       actualStartDate: dateValue(json['actualStartDate']),
+      lastUpdated: dateValue(json['lastUpdated']),
       activeSessionId: json['activeSessionId'] as String?,
       activeTimerUserId: json['activeTimerUserId'] as String?,
       timeTrackingStarted: json['timeTrackingStarted'] == true,
+      review: ReviewState.read(json['reviewStatus']),
+      reviewEventId: json['reviewEventId'] as String?,
     );
   }
 

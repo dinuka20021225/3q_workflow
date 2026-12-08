@@ -4,26 +4,37 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../constants/app_colors.dart';
 import '../../models/user_model.dart';
 import '../../provider/home_data_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_service.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/user_avatar.dart';
+import '../../widgets/loading_status.dart';
 
-class SignoutPage extends StatelessWidget {
+class SignoutPage extends StatefulWidget {
   const SignoutPage({super.key});
 
-  Future<void> _signOut(BuildContext context) async {
+  @override
+  State<SignoutPage> createState() => _SignoutPageState();
+}
+
+class _SignoutPageState extends State<SignoutPage> {
+  bool _signingOut = false;
+
+  Future<void> _signOut() async {
+    if (_signingOut) return;
+    setState(() => _signingOut = true);
     try {
       await AuthService().signOut();
     } catch (error) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Failed to sign out: $error')));
       }
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
     }
   }
 
@@ -41,16 +52,24 @@ class SignoutPage extends StatelessWidget {
           const AppearanceButton(),
           IconButton(
             tooltip: 'Sign Out',
-            onPressed: () => _signOut(context),
+            onPressed: _signingOut ? null : _signOut,
             icon: const Icon(Icons.logout),
           ),
         ],
       ),
-      body: user != null
-          ? _ProfileForm(key: ValueKey(user.id), user: user)
-          : Center(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (user != null) _ProfileForm(key: ValueKey(user.id), user: user),
+          if (_signingOut)
+            ColoredBox(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              child: const LoadingStatus('Signing out…'),
+            )
+          else if (user == null)
+            Center(
               child: data.profileError == null
-                  ? const CircularProgressIndicator()
+                  ? const LoadingStatus('Loading your profile…')
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -64,6 +83,8 @@ class SignoutPage extends StatelessWidget {
                       ],
                     ),
             ),
+        ],
+      ),
     );
   }
 }
@@ -85,12 +106,13 @@ class _ProfileFormState extends State<_ProfileForm> {
   late final _lastName = TextEditingController(
     text: widget.user.editableLastName,
   );
-  bool _saving = false;
+  String? _pendingMessage;
 
   Future<void> _changeCredentials({required bool email}) async {
     final account = FirebaseAuth.instance.currentUser;
     final currentEmail = account?.email;
-    if (account == null || currentEmail == null || _saving) return;
+    if (account == null || currentEmail == null || _pendingMessage != null)
+      return;
     final formKey = GlobalKey<FormState>();
     var currentPassword = '';
     var replacement = '';
@@ -150,7 +172,9 @@ class _ProfileFormState extends State<_ProfileForm> {
       ),
     );
     if (accepted != true || !mounted) return;
-    setState(() => _saving = true);
+    setState(
+      () => _pendingMessage = email ? 'Updating email…' : 'Updating password…',
+    );
     try {
       await account.reauthenticateWithCredential(
         EmailAuthProvider.credential(
@@ -183,13 +207,13 @@ class _ProfileFormState extends State<_ProfileForm> {
           ),
         );
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _pendingMessage = null);
     }
   }
 
   Future<void> _save() async {
-    if (_saving || !_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
+    if (_pendingMessage != null || !_formKey.currentState!.validate()) return;
+    setState(() => _pendingMessage = 'Saving profile…');
     try {
       await UserService().updateName(
         widget.user.id,
@@ -211,7 +235,7 @@ class _ProfileFormState extends State<_ProfileForm> {
         context,
       ).showSnackBar(SnackBar(content: Text('Unable to save profile: $error')));
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _pendingMessage = null);
     }
   }
 
@@ -236,12 +260,7 @@ class _ProfileFormState extends State<_ProfileForm> {
         key: _formKey,
         child: Column(
           children: [
-            UserAvatar.forUser(
-              widget.user,
-              radius: 38,
-              backgroundColor: AppColors.greyColor.withValues(alpha: 0.2),
-              foregroundColor: AppColors.darkPrimaryColor,
-            ),
+            UserAvatar.forUser(widget.user, radius: 38),
             if (context.watch<HomeDataProvider>().departmentNameFor(widget.user)
                 case final String name)
               Text(name),
@@ -250,6 +269,7 @@ class _ProfileFormState extends State<_ProfileForm> {
               label: 'First name',
               hintText: 'Enter your first name',
               controller: _firstName,
+              enabled: _pendingMessage == null,
               obscureText: false,
               keyboardType: TextInputType.name,
               validator: (value) => value == null || value.trim().isEmpty
@@ -261,6 +281,7 @@ class _ProfileFormState extends State<_ProfileForm> {
               label: 'Last name',
               hintText: 'Enter your last name',
               controller: _lastName,
+              enabled: _pendingMessage == null,
               obscureText: false,
               keyboardType: TextInputType.name,
               validator: (value) => value == null || value.trim().isEmpty
@@ -268,21 +289,25 @@ class _ProfileFormState extends State<_ProfileForm> {
                   : null,
             ),
             const SizedBox(height: 20),
+            if (_pendingMessage case final message?)
+              LoadingStatus(message, compact: true),
             Align(
               alignment: Alignment.centerRight,
               child: ElevatedButton(
-                onPressed: _saving ? null : _save,
-                child: Text(_saving ? 'Saving…' : 'Save changes'),
+                onPressed: _pendingMessage == null ? _save : null,
+                child: const Text('Save changes'),
               ),
             ),
             TextButton(
-              onPressed: _saving ? null : () => _changeCredentials(email: true),
+              onPressed: _pendingMessage == null
+                  ? () => _changeCredentials(email: true)
+                  : null,
               child: const Text('Change email'),
             ),
             TextButton(
-              onPressed: _saving
-                  ? null
-                  : () => _changeCredentials(email: false),
+              onPressed: _pendingMessage == null
+                  ? () => _changeCredentials(email: false)
+                  : null,
               child: const Text('Change password'),
             ),
           ],

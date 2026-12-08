@@ -1,4 +1,3 @@
-import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/models/user_model.dart';
@@ -7,14 +6,22 @@ import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 import 'package:_3q_workflow/widgets/small_button.dart';
+import 'package:_3q_workflow/widgets/task_date_field.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class EditTaskPage extends StatefulWidget {
   final TaskModel? task;
-  const EditTaskPage({super.key, this.task, this.departmentId});
+  const EditTaskPage({
+    super.key,
+    this.task,
+    this.departmentId,
+    this.allowSelfAssignment = false,
+    this.projectDeadline,
+  });
   final String? departmentId;
+  final bool allowSelfAssignment;
+  final DateTime? projectDeadline;
 
   @override
   State<EditTaskPage> createState() => _EditTaskPageState();
@@ -22,10 +29,9 @@ class EditTaskPage extends StatefulWidget {
 
 class _EditTaskPageState extends State<EditTaskPage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  final TextEditingController _timeController = TextEditingController();
   final TextEditingController _taskController = TextEditingController();
 
-  List<DateTime?> _selectedDates = [];
+  TaskDates? _dates;
   List<String> _taskTitles = [];
   UserModel? _assignedUser;
 
@@ -39,9 +45,6 @@ class _EditTaskPageState extends State<EditTaskPage> {
     final task = widget.task;
     if (task != null) {
       _taskTitles = task.title.split(', ').toList();
-      _selectedDates = [task.startDate, task.endDate];
-      _timeController.text =
-          "${_formatDate(task.startDate)} - ${_formatDate(task.endDate)}";
 
       if (task.assignedUserId != null) {
         _assignedUser = UserModel(
@@ -57,40 +60,17 @@ class _EditTaskPageState extends State<EditTaskPage> {
 
   @override
   void dispose() {
-    _timeController.dispose();
     _taskController.dispose();
     super.dispose();
-  }
-
-  Future<void> _selectDateRange(BuildContext context) async {
-    final results = await showCalendarDatePicker2Dialog(
-      context: context,
-      config: CalendarDatePicker2WithActionButtonsConfig(
-        calendarType: CalendarDatePicker2Type.range,
-        disableMonthPicker: true,
-      ),
-      dialogSize: const Size(325, 400),
-      value: _selectedDates,
-      borderRadius: BorderRadius.circular(15),
-    );
-
-    if (mounted &&
-        results != null &&
-        results.length == 2 &&
-        results.every((date) => date != null)) {
-      setState(() {
-        _selectedDates = results;
-        _timeController.text =
-            "${_formatDate(_selectedDates[0]!)} - ${_formatDate(_selectedDates[1]!)}";
-      });
-    }
   }
 
   Future<void> _selectUser(BuildContext context) async {
     final result = await showDialog<UserModel>(
       context: context,
-      builder: (context) =>
-          UserSelectionDialog(departmentId: widget.departmentId),
+      builder: (context) => UserSelectionDialog(
+        departmentId: widget.departmentId,
+        allowSelf: widget.allowSelfAssignment,
+      ),
     );
 
     if (result != null && mounted) {
@@ -117,19 +97,16 @@ class _EditTaskPageState extends State<EditTaskPage> {
 
   TaskModel? _createTaskModel() {
     if (_taskController.text.trim().isNotEmpty) _addTask();
-    if (_taskTitles.isEmpty ||
-        _selectedDates.length != 2 ||
-        _selectedDates.any((date) => date == null))
-      return null;
-    if (_selectedDates[1]!.isBefore(_selectedDates[0]!)) return null;
+    final dates = _dates;
+    if (_taskTitles.isEmpty || dates == null) return null;
 
     return TaskModel(
       id: widget.task?.id,
       status: widget.task?.status ?? 'Not Started',
       actualEndDate: widget.task?.actualEndDate,
       title: _taskTitles.join(", "),
-      startDate: _selectedDates[0]!,
-      endDate: _selectedDates[1]!,
+      startDate: dates.start,
+      endDate: dates.end,
       assignedUserId: _assignedUser?.id,
       assignedUserName: _assignedUser?.name,
     );
@@ -137,27 +114,22 @@ class _EditTaskPageState extends State<EditTaskPage> {
 
   void _onSave() {
     if (_formKey.currentState!.validate()) {
+      _formKey.currentState!.save();
       final task = _createTaskModel();
       if (task != null) {
         Navigator.of(context).pop(task);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Please add at least one task and select a valid date range',
-            ),
-          ),
+          const SnackBar(content: Text('Please add at least one task')),
         );
       }
     }
   }
 
-  String _formatDate(DateTime date) {
-    return "${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}";
-  }
-
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final task = widget.task;
     return Scaffold(
       appBar: AppBar(title: Text("Edit Task", style: AppTextStyle.headline2)),
       body: SafeArea(
@@ -168,25 +140,24 @@ class _EditTaskPageState extends State<EditTaskPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                GestureDetector(
-                  onTap: () => _selectDateRange(context),
-                  child: AbsorbPointer(
-                    child: CustomTextFormField(
-                      controller: _timeController,
-                      label: "Time Period",
-                      hintText: "Select date range",
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please select a date range';
-                        }
-                        return null;
-                      },
-                      obscureText: false,
-                      keyboardType: TextInputType.datetime,
-                    ),
-                  ),
+                Text(
+                  'Schedule',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                TaskDateField(
+                  projectDeadline: widget.projectDeadline,
+                  keepExistingDates: task?.id != null,
+                  initialValue: task == null
+                      ? null
+                      : (start: task.startDate, end: task.endDate),
+                  onSaved: (dates) => _dates = dates,
                 ),
                 const SizedBox(height: 15),
+                Text(
+                  'Assignment',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -197,15 +168,34 @@ class _EditTaskPageState extends State<EditTaskPage> {
                     ),
                     if (_assignedUser != null) ...[
                       const SizedBox(height: 8),
-                      Text(_assignedUser!.name, style: AppTextStyle.bodyText1),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            _assignedUser!.name,
+                            style: AppTextStyle.bodyText1,
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                setState(() => _assignedUser = null),
+                            child: const Text('Clear assignment'),
+                          ),
+                        ],
+                      ),
                     ],
                   ],
                 ),
                 const SizedBox(height: 20),
+                Text(
+                  'Task details',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(15),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
+                    color: colors.surface,
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(
@@ -238,7 +228,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                         Container(
                           padding: const EdgeInsets.all(15),
                           decoration: BoxDecoration(
-                            color: AppColors.greyColor.withValues(alpha: 0.1),
+                            color: colors.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Center(
@@ -258,9 +248,7 @@ class _EditTaskPageState extends State<EditTaskPage> {
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: AppColors.greyColor.withValues(
-                                  alpha: 0.1,
-                                ),
+                                color: colors.surfaceContainerHighest,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(

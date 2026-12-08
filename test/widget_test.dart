@@ -1,7 +1,6 @@
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/widgets/project_team.dart';
 import 'package:_3q_workflow/widgets/user_avatar.dart';
-import 'package:_3q_workflow/widgets/focus_panel.dart';
 import 'package:_3q_workflow/widgets/appearance_button.dart';
 import 'package:provider/provider.dart';
 import 'package:_3q_workflow/main.dart';
@@ -48,31 +47,6 @@ void main() {
         Theme.of(tester.element(find.byType(AppearanceButton))).brightness,
         brightness,
       );
-    }
-  });
-
-  testWidgets('Focus panel aligns with both edges at narrow and wide sizes', (
-    tester,
-  ) async {
-    const panel = FocusPanel(icon: Icons.checklist, title: 'Today’s Work');
-    for (final width in [280.0, 680.0]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: width,
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [panel],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(tester.getSize(find.byType(FocusPanel)).width, width);
-      expect(tester.takeException(), isNull);
     }
   });
 

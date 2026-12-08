@@ -9,7 +9,7 @@ import 'package:_3q_workflow/services/workspace_service.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart'
     as flutter
-    show DefaultMaterialLocalizations, Theme, ThemeData;
+    show DefaultMaterialLocalizations;
 import 'package:material_ui/material_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:provider/provider.dart'; // <- import provider package
@@ -49,8 +49,6 @@ class _MyAppState extends State<MyApp> {
   late final _router = createAppRouter(_session);
   late final _light = workflowTheme(Brightness.light);
   late final _dark = workflowTheme(Brightness.dark);
-  final _calendarLight = flutter.ThemeData.light();
-  final _calendarDark = flutter.ThemeData.dark();
 
   @override
   void dispose() {
@@ -74,12 +72,6 @@ class _MyAppState extends State<MyApp> {
           theme: _light,
           darkTheme: _dark,
           themeMode: mode,
-          builder: (context, child) => flutter.Theme(
-            data: Theme.of(context).brightness == Brightness.dark
-                ? _calendarDark
-                : _calendarLight,
-            child: child!,
-          ),
           routerConfig: _router,
         ),
       ),

@@ -1,5 +1,11 @@
+import '../models/project_priority.dart';
 import '../models/project_stage.dart';
+import '../models/task_schedule.dart';
+import '../models/work_schedule.dart';
+import 'helper_function.dart';
+import 'project_actions_menu.dart';
 import 'project_team.dart';
+import 'urgent_project_label.dart';
 
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +19,9 @@ class ProjectCard extends StatelessWidget {
     required this.project,
     required this.tasks,
     required this.isAdmin,
+    this.viewerId,
+    this.priority,
+    this.now,
     this.onDelete,
     this.onTap,
     this.showCompletedDate = false,
@@ -22,6 +31,9 @@ class ProjectCard extends StatelessWidget {
   final ProjectModel project;
   final List<TaskModel> tasks;
   final bool isAdmin;
+  final String? viewerId;
+  final ProjectPriority? priority;
+  final DateTime? now;
   final VoidCallback? onDelete;
   final VoidCallback? onTap;
   final bool showCompletedDate;
@@ -31,14 +43,31 @@ class ProjectCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final creatorLabel = projectCreatorLabel(project, viewerId);
     final completed = tasks.where((task) => task.status == 'Completed').length;
-    final finished = tasks.isNotEmpty && completed == tasks.length;
+    final stage = projectStage(project, tasks);
+    final finished = stage == ProjectStage.finished;
+    final currentTime = now ?? DateTime.now();
+    final deadlines = projectDeadlines(project, tasks);
+    final projectAt = deadlines.projectAt;
+    final taskAt = deadlines.taskAt;
+    final plannedFinish = projectAt == null
+        ? plannedFinishForTasks(tasks)
+        : null;
+    final showTask =
+        taskAt != null && (projectAt == null || taskAt.isBefore(projectAt));
     final date = showCompletedDate && finished
         ? project.completedDate
         : createdAt;
     final card = Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
+      shape: project.isUrgent
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: colors.error.withValues(alpha: 0.55)),
+            )
+          : null,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -50,7 +79,9 @@ class ProjectCard extends StatelessWidget {
                 children: [
                   DecoratedBox(
                     decoration: BoxDecoration(
-                      color: colors.primaryContainer,
+                      color: project.isUrgent
+                          ? colors.errorContainer
+                          : colors.primaryContainer,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Padding(
@@ -59,7 +90,9 @@ class ProjectCard extends StatelessWidget {
                         finished
                             ? Icons.check_circle_outline
                             : Icons.folder_outlined,
-                        color: colors.primary,
+                        color: project.isUrgent
+                            ? colors.onErrorContainer
+                            : colors.primary,
                       ),
                     ),
                   ),
@@ -70,17 +103,8 @@ class ProjectCard extends StatelessWidget {
                       style: theme.textTheme.titleMedium,
                     ),
                   ),
-                  if (isAdmin && onDelete != null)
-                    PopupMenuButton<String>(
-                      tooltip: 'Project actions',
-                      onSelected: (_) => onDelete!(),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Text('Delete project'),
-                        ),
-                      ],
-                    )
+                  if (isAdmin && project.id != null)
+                    ProjectActionsMenu(project: project)
                   else if (onTap != null)
                     const Icon(Icons.chevron_right),
                 ],
@@ -95,12 +119,49 @@ class ProjectCard extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 12),
-              Text(
-                projectStage(project, tasks).label,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: colors.primary,
-                ),
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    project.review?.pending == true ||
+                            project.review?.name == 'changesRequested'
+                        ? project.review!.label
+                        : stage.label,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.primary,
+                    ),
+                  ),
+                  if (project.isUrgent) const UrgentProjectLabel(),
+                  if (priority == ProjectPriority.dueSoon)
+                    Text(
+                      'Due soon',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                ],
               ),
+              if (!finished && (showTask || projectAt != null)) ...[
+                const SizedBox(height: 6),
+                if (showTask)
+                  _deadlineText(context, taskAt, currentTime, isProject: false),
+                if (projectAt != null)
+                  _deadlineText(
+                    context,
+                    projectAt,
+                    currentTime,
+                    isProject: true,
+                  ),
+              ],
+              if (plannedFinish != null)
+                Padding(
+                  padding: EdgeInsets.only(top: finished || !showTask ? 6 : 0),
+                  child: Text(
+                    'Planned finish · ${formatProjectTimestamp(plannedFinish)}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
               const SizedBox(height: 6),
               Text(
                 tasks.isEmpty
@@ -115,7 +176,7 @@ class ProjectCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ],
-              if (project.createdByName.trim().isNotEmpty ||
+              if (creatorLabel != null ||
                   date != null ||
                   tasks.any(
                     (task) => task.assignedUserId?.isNotEmpty == true,
@@ -124,16 +185,15 @@ class ProjectCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(child: ProjectTeam(tasks: tasks, compact: true)),
-                    if (project.createdByName.trim().isNotEmpty ||
-                        date != null) ...[
+                    if (creatorLabel != null || date != null) ...[
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            if (project.createdByName.trim().isNotEmpty)
+                            if (creatorLabel != null)
                               Text(
-                                'Created by ${project.createdByName.trim()}',
+                                creatorLabel,
                                 textAlign: TextAlign.end,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -141,7 +201,7 @@ class ProjectCard extends StatelessWidget {
                               ),
                             if (date != null)
                               Text(
-                                '${showCompletedDate && finished ? 'Finished' : 'Created'} ${MaterialLocalizations.of(context).formatShortDate(date)}',
+                                '${showCompletedDate && finished ? 'Finished' : 'Created'} ${MaterialLocalizations.of(context).formatShortDate(WorkSchedule.local(date))}',
                                 textAlign: TextAlign.end,
                                 style: theme.textTheme.bodySmall,
                               ),
@@ -174,6 +234,30 @@ class ProjectCard extends StatelessWidget {
         ],
       ),
       child: card,
+    );
+  }
+
+  Widget _deadlineText(
+    BuildContext context,
+    DateTime deadline,
+    DateTime now, {
+    required bool isProject,
+  }) {
+    final overdue = !now.isBefore(deadline);
+    final label = isProject
+        ? (overdue ? 'Project overdue' : 'Project due')
+        : (overdue ? 'Task overdue' : 'Next task due');
+    final theme = Theme.of(context);
+    final time = formatProjectTimestamp(
+      deadline,
+      relativeTo: overdue ? null : now,
+    );
+    return Text(
+      time.startsWith('today') ? '$label $time' : '$label · $time',
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: overdue ? theme.colorScheme.error : theme.colorScheme.onSurface,
+        fontWeight: overdue ? FontWeight.w600 : null,
+      ),
     );
   }
 }

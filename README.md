@@ -43,8 +43,8 @@ samples, guidance on mobile development, and a full API reference.
 ## Working time and project stages
 
 Task timers use server timestamps and Sri Lanka time (UTC+05:30).
-Monday–Friday: 08:00–17:00, excluding 10:00–10:15, 12:30–13:15,
-and 15:00–15:15 (7h 45m per day). Saturday: 08:00–13:00, excluding
+Monday–Friday: 08:00–17:00, excluding 10:00–10:15, 12:30–13:05,
+and 15:00–15:10 (8h per day). Saturday: 08:00–13:00, excluding
 10:00–10:15 (4h 45m). Sunday is off. Public holidays are not configured.
 
 Start Task starts a persisted session; Pause/Resume preserves earlier sessions.

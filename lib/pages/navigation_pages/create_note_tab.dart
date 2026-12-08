@@ -1,11 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../constants/app_colors.dart';
 import '../../models/note_model.dart';
 import '../../models/user_model.dart';
 import '../../services/note_service.dart';
 import '../../widgets/custom_text_field.dart';
+import '../../widgets/loading_status.dart';
+import '../../widgets/pending_confirmation.dart';
 
 class CreateNoteTab extends StatefulWidget {
   const CreateNoteTab({super.key, required this.user, this.firestore});
@@ -46,40 +47,28 @@ class _CreateNoteTabState extends State<CreateNoteTab>
   }
 
   Future<void> _deleteNote(NoteModel note) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        title: const Text('Confirm Delete'),
-        content: Text("Delete the note '${note.title}'?"),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final deleted = await confirmDeletion(
+      context,
+      title: 'Delete note?',
+      description: 'Delete the note "${note.title}"?',
+      pendingMessage: 'Deleting note…',
+      errorMessage: 'Unable to delete this note. Try again.',
+      onDelete: () => _noteService.deleteNote(note.id),
     );
-    if (confirmed != true || !mounted) return;
-    try {
-      await _noteService.deleteNote(note.id);
-      _message('Note deleted successfully!');
-    } catch (error) {
-      _message('Unable to delete note: $error');
-    }
+    if (deleted) _message('Note deleted successfully!');
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       body: StreamBuilder<List<NoteModel>>(
         stream: _notesStream,
         builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const LoadingStatus('Loading notes…');
+          }
           if (snapshot.hasError) {
             return Center(
               child: Column(
@@ -98,9 +87,7 @@ class _CreateNoteTabState extends State<CreateNoteTab>
               ),
             );
           }
-          if (!snapshot.hasData)
-            return const Center(child: CircularProgressIndicator());
-          final notes = snapshot.data!;
+          final notes = snapshot.data ?? const <NoteModel>[];
           if (notes.isEmpty) return const Center(child: Text('No notes yet'));
           return ListView.builder(
             padding: const EdgeInsets.all(12),
@@ -123,10 +110,10 @@ class _CreateNoteTabState extends State<CreateNoteTab>
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primaryColor,
+        backgroundColor: colors.primary,
         onPressed: _openCreateNoteDialog,
-        icon: const Icon(Icons.add, color: Colors.white),
-        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        foregroundColor: colors.onPrimary,
         label: const Text('New note'),
       ),
     );
@@ -191,6 +178,7 @@ class _NoteDialogState extends State<_NoteDialog> {
           children: [
             CustomTextFormField(
               controller: _title,
+              enabled: !_saving,
               label: 'Note Title',
               hintText: 'Meeting notes...',
               obscureText: false,
@@ -201,6 +189,7 @@ class _NoteDialogState extends State<_NoteDialog> {
             ),
             CustomTextFormField(
               controller: _content,
+              enabled: !_saving,
               label: 'Content',
               hintText: 'Write your note...',
               maxLines: 3,
@@ -211,7 +200,10 @@ class _NoteDialogState extends State<_NoteDialog> {
                   : null,
             ),
             if (_error != null)
-              Text(_error!, style: const TextStyle(color: Colors.red)),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
           ],
         ),
       ),
@@ -220,10 +212,12 @@ class _NoteDialogState extends State<_NoteDialog> {
           onPressed: _saving ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        if (_saving)
-          const CircularProgressIndicator()
-        else
-          TextButton(onPressed: _save, child: const Text('Create Note')),
+        TextButton(
+          onPressed: _saving ? null : _save,
+          child: _saving
+              ? const LoadingStatus('Creating note…', compact: true)
+              : const Text('Create Note'),
+        ),
       ],
     ),
   );

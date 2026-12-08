@@ -1,97 +1,62 @@
+import '../../models/project_priority.dart';
 import '../../models/project_stage.dart';
-import '../../models/project_model.dart';
 
-import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
-import 'package:_3q_workflow/services/project_service.dart';
 import 'package:_3q_workflow/provider/home_data_provider.dart';
 import 'package:_3q_workflow/routers/route_paths.dart';
-import 'package:_3q_workflow/widgets/function.dart';
-import 'package:_3q_workflow/widgets/helper_function.dart';
+import 'package:_3q_workflow/widgets/project_actions_menu.dart';
 import 'package:_3q_workflow/widgets/project_card.dart';
+import 'package:_3q_workflow/widgets/project_deadline_clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-class OngoingProjectPage extends StatefulWidget {
-  const OngoingProjectPage({
-    super.key,
-    this.completed = false,
-    this.notStarted = false,
-  });
+import '../../widgets/loading_status.dart';
 
-  final bool completed;
-  final bool notStarted;
-  ProjectStage get stage => completed
-      ? ProjectStage.finished
-      : notStarted
-      ? ProjectStage.notStarted
-      : ProjectStage.ongoing;
+class OngoingProjectPage extends StatefulWidget {
+  const OngoingProjectPage({super.key, this.stage, this.urgentOnly = false});
+
+  final ProjectStage? stage;
+  final bool urgentOnly;
+  bool get completed => stage == ProjectStage.finished;
+  bool get notStarted => stage == ProjectStage.notStarted;
 
   @override
   State<OngoingProjectPage> createState() => _OngoingProjectPageState();
 }
 
 class _OngoingProjectPageState extends State<OngoingProjectPage> {
-  late final ProjectService _projectService = ProjectService();
   bool _showOnlyMyTasks = false;
 
-  Future<void> _deleteProject(ProjectModel project) async {
-    if (!context.read<HomeDataProvider>().canManageProject(project)) return;
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Confirm Deletion'),
-        content: const Text(
-          'This will permanently delete the project and all its tasks.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true ||
-        !mounted ||
-        !context.read<HomeDataProvider>().canManageProject(project))
-      return;
-
-    try {
-      await _projectService.deleteProjectWithTasks(project.id!);
-      if (mounted) {
-        UtilsFunctions().showSnackBar(context, "Project deleted successfully!");
-      }
-    } catch (e) {
-      if (mounted) {
-        UtilsFunctions().showSnackBar(context, "Deletion Error: $e");
-      }
-    }
-  }
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => widget.completed
+      ? _build(context, DateTime.now())
+      : ProjectDeadlineClock(builder: _build);
+
+  Widget _build(BuildContext context, DateTime now) {
     final data = context.watch<HomeDataProvider>();
-    final visibleProjects = data.projects
-        .where(
-          (project) =>
-              data.stageFor(project) == widget.stage &&
-              (!_showOnlyMyTasks || data.hasTaskForCurrentUser(project)),
-        )
-        .toList();
-    final error = data.projectsError;
+    final colors = Theme.of(context).colorScheme;
+    final visibleProjects = data.projects.where((project) {
+      final stage = data.stageFor(project);
+      return (widget.stage == null
+              ? stage != ProjectStage.finished
+              : stage == widget.stage) &&
+          (!widget.urgentOnly || project.isUrgent) &&
+          (!_showOnlyMyTasks || data.hasTaskForCurrentUser(project));
+    }).toList();
+    final ranked = widget.completed
+        ? null
+        : prioritizeProjects(visibleProjects, data.tasksFor, now: now);
+    final error = data.accessError ?? data.projectsError;
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          '${widget.stage.label} Projects',
+          widget.urgentOnly
+              ? 'Urgent Projects'
+              : widget.stage == null
+              ? 'Projects'
+              : '${widget.stage!.label} Projects',
           style: AppTextStyle.headline2,
         ),
         actions: [
@@ -101,8 +66,8 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
               icon: Icon(
                 _showOnlyMyTasks ? Icons.filter_alt : Icons.filter_alt_outlined,
                 color: _showOnlyMyTasks
-                    ? AppColors.primaryColor
-                    : AppColors.greyColor,
+                    ? colors.primary
+                    : colors.onSurfaceVariant,
               ),
               onPressed: () {
                 setState(() {
@@ -125,6 +90,20 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
+                  ChoiceChip(
+                    label: const Text('All'),
+                    selected: widget.stage == null && !widget.urgentOnly,
+                    onSelected: (selected) {
+                      if (selected) context.go('/projects');
+                    },
+                  ),
+                  ChoiceChip(
+                    label: const Text('Urgent'),
+                    selected: widget.urgentOnly,
+                    onSelected: (selected) {
+                      if (selected) context.go('/urgent-projects');
+                    },
+                  ),
                   for (final stage in ProjectStage.values)
                     ChoiceChip(
                       label: Text(stage.label),
@@ -151,7 +130,7 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                         child: Text(
                           widget.completed
                               ? 'Finished projects will appear once you join a department.'
-                              : 'Ongoing projects will appear once you join a department.',
+                              : 'Projects will appear once you join a department.',
                           textAlign: TextAlign.center,
                         ),
                       )
@@ -169,15 +148,16 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                         ),
                       )
                     : data.projectsLoading
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const LoadingStatus('Loading projects…')
                     : visibleProjects.isEmpty
                     ? _buildEmptyState()
                     : ListView.separated(
-                        key: PageStorageKey('${widget.stage.name}-projects'),
+                        key: PageStorageKey((widget.stage, widget.urgentOnly)),
                         itemCount: visibleProjects.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 15),
                         itemBuilder: (context, index) {
-                          final project = visibleProjects[index];
+                          final project =
+                              ranked?[index].project ?? visibleProjects[index];
                           final tasks = data.tasksFor(project.id);
                           return ProjectCard(
                             project: widget.completed
@@ -190,9 +170,14 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                                 : project,
                             createdAt: project.createdAt,
                             tasks: tasks,
-                            isAdmin: data.canManageProject(project),
+                            isAdmin: data.canEditProject(project),
+                            priority: ranked?[index].priority,
+                            now: now,
+                            viewerId: data.userId,
                             showCompletedDate: widget.completed,
-                            onDelete: () => _deleteProject(project),
+                            onDelete: data.canDeleteProject(project)
+                                ? () => confirmProjectDeletion(context, project)
+                                : null,
                             onTap: () =>
                                 context.push(projectLocation(project.id!)),
                           );
@@ -218,7 +203,7 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                 ? FontAwesomeIcons.circleCheck.data
                 : FontAwesomeIcons.listCheck.data,
             size: 60,
-            color: AppColors.greyColor.withValues(alpha: 0.5),
+            color: Theme.of(context).colorScheme.outline,
           ),
           const SizedBox(height: 16),
           Text(
@@ -228,20 +213,12 @@ class _OngoingProjectPageState extends State<OngoingProjectPage> {
                 ? 'No finished projects'
                 : widget.notStarted
                 ? 'No projects waiting to start'
-                : 'No ongoing projects',
+                : widget.urgentOnly
+                ? 'No urgent projects'
+                : widget.stage == ProjectStage.ongoing
+                ? 'No ongoing projects'
+                : 'No active projects',
             style: AppTextStyle.headline3,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _showOnlyMyTasks
-                ? 'You don\'t have any assigned tasks in ongoing projects.'
-                : widget.completed
-                ? 'All projects are still ongoing or no tasks have been completed.'
-                : widget.notStarted
-                ? 'New projects appear here until their first task starts.'
-                : 'Start a task to move its project here.',
-            style: AppTextStyle.bodyText1,
-            textAlign: TextAlign.center,
           ),
         ],
       ),

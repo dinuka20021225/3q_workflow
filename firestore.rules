@@ -21,6 +21,10 @@ service cloud.firestore {
     function openDepartment(id) { return exists(department(id)) && get(department(id)).data.get('archived', false) == false; }
     function project(id) { return /databases/$(db)/documents/projects/$(id); }
     function canManage(id) { return owner() || head(id); }
+    function projectAuthor(data) {
+      return signedIn() && data.get('createdById', '') == uid() && belongs(data.departmentId);
+    }
+    function canDeleteProject(data) { return canManage(data.departmentId) || projectAuthor(data); }
     function ownerAccount(id) { return get(ownership()).data.ownerUid == id; }
     function headReleased(id, departmentId) {
       return getAfter(department(departmentId)).data.headUid != id;
@@ -32,10 +36,35 @@ service cloud.firestore {
     function validTaskStatus(data) {
       return data.status in ['Not Started', 'Ongoing', 'Completed'];
     }
+    function validPlannedDates(data) {
+      return data.startDate is timestamp && data.endDate is timestamp && data.endDate >= data.startDate;
+    }
+    function authorEditsTask(projectId) {
+      let next = request.resource.data;
+      let previous = resource.data;
+      let changed = next.diff(previous).affectedKeys();
+      let reassigned = next.get('assignedUserId', null) != previous.get('assignedUserId', null);
+      return projectAuthor(get(project(projectId)).data) &&
+        changed.hasOnly(['title', 'startDate', 'endDate', 'assignedUserId', 'assignedUserName',
+          'assignedUserImage', 'activeSessionId', 'activeTimerUserId', 'lastUpdated']) &&
+        (!changed.hasAny(['title']) || (next.title is string && next.title.size() > 0)) &&
+        (!changed.hasAny(['startDate', 'endDate']) || validPlannedDates(next)) &&
+        (reassigned
+          ? validAssignee(next) && next.get('activeSessionId', null) == null
+          : next.get('activeSessionId', null) == previous.get('activeSessionId', null));
+    }
 
     function timeEntry(id) { return /databases/$(db)/documents/taskTimeEntries/$(id); }
+    function completion(id) { return /databases/$(db)/documents/taskCompletions/$(id); }
     function taskTimer(id) { return /databases/$(db)/documents/taskTimers/$(id); }
     function timedTask(data) { return /databases/$(db)/documents/projects/$(data.projectId)/tasks/$(data.taskId); }
+    function endingAuthoredTask(data) {
+      let task = timedTask(data);
+      return projectAuthor(get(project(data.projectId)).data) &&
+        exists(task) && (!existsAfter(task) ||
+          (get(task).data.get('assignedUserId', null) != getAfter(task).data.get('assignedUserId', null) &&
+            getAfter(task).data.get('activeSessionId', null) == null));
+    }
     function validTaskTiming(projectId, taskId) {
       let oldId = resource.data.get('activeSessionId', null);
       let newId = request.resource.data.get('activeSessionId', null);
@@ -66,20 +95,37 @@ service cloud.firestore {
         getAfter(timedTask(request.resource.data)).data.activeTimerUserId == employeeId &&
         getAfter(timeEntry(request.resource.data.sessionId)).data.employeeId == employeeId;
     }
+    function ownActivity(data) {
+      return belongs(data.departmentId) && data.employeeId == uid();
+    }
+    function canReadActivity(data) { return canManage(data.departmentId) || ownActivity(data); }
+    function validCompletionMarker(projectId, taskId) {
+      let next = request.resource.data.get('completionEventId', null);
+      return next == resource.data.get('completionEventId', null) ||
+        (next is string && resource.data.status != 'Completed' &&
+          request.resource.data.status == 'Completed' &&
+          getAfter(completion(next)).data.completedAt == request.time &&
+          getAfter(completion(next)).data.projectId == projectId &&
+          getAfter(completion(next)).data.taskId == taskId);
+    }
     match /taskTimers/{employeeId} {
-      allow get: if signedIn() && (uid() == employeeId || owner() || head(resource.data.departmentId));
+      allow get: if signedIn() && (uid() == employeeId || owner() || head(resource.data.departmentId) ||
+        projectAuthor(get(project(resource.data.projectId)).data));
       allow create: if validTimerWrite(employeeId);
       allow update: if validTimerWrite(employeeId) &&
         (resource.data.sessionId == request.resource.data.sessionId ||
           (getAfter(timeEntry(resource.data.sessionId)).data.endedAt == request.time &&
             (!existsAfter(timedTask(resource.data)) ||
               getAfter(timedTask(resource.data)).data.get('activeSessionId', null) != resource.data.sessionId)));
-      allow delete: if (uid() == employeeId || canManage(resource.data.departmentId)) &&
+      allow delete: if (uid() == employeeId || canManage(resource.data.departmentId) || endingAuthoredTask(resource.data)) &&
         (!existsAfter(timedTask(resource.data)) ||
           getAfter(timeEntry(resource.data.sessionId)).data.endedAt == request.time);
     }
     match /taskTimeEntries/{entryId} {
-      allow read: if owner() || belongs(resource.data.departmentId);
+      allow list: if canReadActivity(resource.data);
+      allow get: if canReadActivity(resource.data) ||
+        (resource.data.endedAt == null &&
+          projectAuthor(get(project(resource.data.projectId)).data));
       allow create: if signedIn() && request.resource.data.employeeId == uid() &&
         belongs(request.resource.data.departmentId) &&
         request.resource.data.keys().hasOnly(['projectId', 'taskId', 'employeeId', 'departmentId', 'startedAt', 'endedAt']) &&
@@ -88,13 +134,29 @@ service cloud.firestore {
         getAfter(timedTask(request.resource.data)).data.assignedUserId == uid() &&
         getAfter(timedTask(request.resource.data)).data.departmentId == request.resource.data.departmentId &&
         getAfter(taskTimer(uid())).data.sessionId == entryId;
-      allow update: if (uid() == resource.data.employeeId || canManage(resource.data.departmentId)) &&
+      allow update: if (uid() == resource.data.employeeId || canManage(resource.data.departmentId) || endingAuthoredTask(resource.data)) &&
         resource.data.endedAt == null && request.resource.data.endedAt == request.time &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endedAt']) &&
         (!existsAfter(timedTask(resource.data)) ||
           getAfter(timedTask(resource.data)).data.get('activeSessionId', null) != entryId) &&
         (!existsAfter(taskTimer(resource.data.employeeId)) ||
           getAfter(taskTimer(resource.data.employeeId)).data.sessionId != entryId);
+    }
+    match /taskCompletions/{eventId} {
+      allow read: if canReadActivity(resource.data);
+      allow create: if validCompletion(request.resource.data, eventId);
+      function validCompletion(data, eventId) {
+        let task = timedTask(data);
+        let next = getAfter(task).data;
+        return data.keys().hasOnly(['projectId','taskId','departmentId','employeeId','title','completedAt']) &&
+          (canManage(data.departmentId) || ownActivity(data)) &&
+          exists(task) && get(task).data.status != 'Completed' &&
+          data.completedAt == request.time && next.actualEndDate == request.time &&
+          next.status == 'Completed' && next.completionEventId == eventId &&
+          next.departmentId == data.departmentId &&
+          next.get('assignedUserId', null) == data.employeeId &&
+          next.get('title', '') == data.title;
+      }
     }
 
     match /workspace/ownership {
@@ -167,34 +229,152 @@ service cloud.firestore {
       allow delete: if owner() && id != uid() &&
         !existsAfter(/databases/$(db)/documents/users/$(id));
     }
+    function reviewLocked(data) {
+      return data.get('reviewStatus', '') in ['headPending', 'ownerPending', 'approved'];
+    }
+    function sameReview(previous, next) {
+      return !next.diff(previous).affectedKeys().hasAny(['reviewStatus', 'reviewEventId']);
+    }
+    function reviewEvent(projectId, taskId, id) {
+      return taskId == null
+        ? /databases/$(db)/documents/projects/$(projectId)/reviewEvents/$(id)
+        : /databases/$(db)/documents/projects/$(projectId)/tasks/$(taskId)/reviewEvents/$(id);
+    }
+    function validReviewEvent(data) {
+      return signedIn() && data.keys().hasOnly(['action', 'actorId', 'at', 'comment']) &&
+        data.actorId == uid() && data.at == request.time &&
+        (data.action == 'changesRequested'
+          ? data.comment is string && data.comment.size() > 0 && data.comment.size() <= 1000 &&
+            data.comment.matches('(?s).*[^[:space:]].*')
+          : data.comment == null);
+    }
+    function linkedReviewEvent(parent, id) {
+      return validReviewEvent(request.resource.data) && exists(parent) &&
+        get(parent).data.get('reviewEventId', null) != id && getAfter(parent).data.reviewEventId == id;
+    }
+    function reviewTransition(projectId, taskId, departmentId, responsibleId) {
+      let previous = resource.data.get('reviewStatus', '');
+      let next = request.resource.data.reviewStatus;
+      let id = request.resource.data.reviewEventId;
+      let event = getAfter(reviewEvent(projectId, taskId, id)).data;
+      let headReview = previous == 'headPending' && head(departmentId) && uid() != responsibleId;
+      let ownerReview = owner() && (previous == 'ownerPending' || (taskId != null && previous == 'headPending'));
+      return id is string && id != resource.data.get('reviewEventId', null) && validReviewEvent(event) &&
+        ((event.action == 'submitted' && previous in ['', 'changesRequested'] &&
+            ((uid() == responsibleId && (belongs(departmentId) || owner())) || (taskId == null && owner())) &&
+            next == (owner() || head(departmentId) ? 'ownerPending' : 'headPending')) ||
+          (event.action == 'headApproved' && headReview && next == 'ownerPending') ||
+          (event.action == 'ownerApproved' && ownerReview && previous == 'ownerPending' && next == 'approved') ||
+          (event.action == 'ownerApprovedDirectly' && ownerReview && previous == 'headPending' && next == 'approved') ||
+          (event.action == 'changesRequested' && (headReview || ownerReview) && next == 'changesRequested'));
+    }
+
     match /projects/{id} {
+      function validDeadline(data) {
+        let deadline = data.get('deadlineAt', null);
+        return deadline == null || deadline is timestamp;
+      }
       allow read: if owner() || belongs(resource.data.departmentId);
+      function projectReviewUpdate() {
+        let next = request.resource.data;
+        let previous = resource.data;
+        return next.diff(previous).affectedKeys().hasOnly(
+          ['reviewStatus', 'reviewEventId', 'reviewRequired', 'updatedAt', 'isCompleted', 'completedDate']) &&
+          next.reviewRequired == true && next.updatedAt == request.time &&
+          (next.reviewStatus == 'approved'
+            ? next.isCompleted == true && next.completedDate == request.time
+            : next.isCompleted == false && next.completedDate == null) &&
+          !previous.get('isCompleted', false) &&
+          reviewTransition(id, null, previous.departmentId, previous.get('createdById', ''));
+      }
+      function normalProjectUpdate() {
+        let next = request.resource.data;
+        let previous = resource.data;
+        return !reviewLocked(previous) && sameReview(previous, next) &&
+          next.get('reviewRequired', false) == previous.get('reviewRequired', false) &&
+          next.get('createdById', '') == previous.get('createdById', '') &&
+          next.get('isCompleted', false) == previous.get('isCompleted', false) &&
+          next.get('completedDate', null) == previous.get('completedDate', null) &&
+          (canManage(previous.departmentId) ||
+            (projectAuthor(previous) &&
+              next.diff(previous).affectedKeys().hasOnly(
+                ['projectName', 'projectDescription', 'isUrgent', 'deadlineAt', 'updatedAt']) &&
+              next.get('projectName', '') is string &&
+              next.get('projectDescription', '') is string &&
+              next.get('isUrgent', false) is bool));
+      }
       allow create: if canManage(request.resource.data.departmentId) &&
         openDepartment(request.resource.data.departmentId) &&
-        request.resource.data.createdById == uid();
-      allow delete: if owner() || head(resource.data.departmentId);
-      allow update: if (owner() || head(resource.data.departmentId)) &&
-        request.resource.data.get('departmentId', null) == resource.data.get('departmentId', null);
+        validDeadline(request.resource.data) &&
+        request.resource.data.createdById == uid() &&
+        request.resource.data.get('isCompleted', false) == false &&
+        request.resource.data.get('completedDate', null) == null &&
+        !request.resource.data.keys().hasAny(['reviewStatus', 'reviewEventId']);
+      allow delete: if !reviewLocked(resource.data) &&
+        resource.data.get('reviewEventId', null) == null && canDeleteProject(resource.data);
+      allow update: if request.resource.data.get('departmentId', null) == resource.data.get('departmentId', null) &&
+        validDeadline(request.resource.data) && (normalProjectUpdate() || projectReviewUpdate());
+      match /reviewEvents/{eventId} {
+        allow read: if canManage(get(project(id)).data.departmentId) || projectAuthor(get(project(id)).data);
+        allow create: if linkedReviewEvent(project(id), eventId);
+      }
       match /tasks/{taskId} {
         allow read: if owner() || belongs(get(project(id)).data.departmentId);
+        function taskReviewUpdate() {
+          let next = request.resource.data;
+          let previous = resource.data;
+          return next.diff(previous).affectedKeys().hasOnly(
+            ['reviewStatus', 'reviewEventId', 'lastUpdated', 'status', 'actualEndDate',
+              'activeSessionId', 'activeTimerUserId', 'completionEventId']) &&
+            previous.status == 'Ongoing' && next.lastUpdated == request.time &&
+            next.get('activeSessionId', null) == null && next.get('activeTimerUserId', null) == null &&
+            (next.reviewStatus == 'approved'
+              ? next.status == 'Completed' && next.actualEndDate == request.time &&
+                next.get('completionEventId', null) is string &&
+                next.completionEventId != previous.get('completionEventId', null)
+              : next.status == previous.status &&
+                next.get('actualEndDate', null) == previous.get('actualEndDate', null) &&
+                next.get('completionEventId', null) == previous.get('completionEventId', null)) &&
+            reviewTransition(id, taskId, previous.departmentId, previous.get('assignedUserId', ''));
+        }
         allow create: if request.resource.data.departmentId == getAfter(project(id)).data.departmentId &&
-          canManage(request.resource.data.departmentId) && validAssignee(request.resource.data) &&
+          !reviewLocked(getAfter(project(id)).data) &&
+          request.resource.data.status == 'Not Started' &&
+          !request.resource.data.keys().hasAny(['reviewStatus', 'reviewEventId']) &&
+          (canManage(request.resource.data.departmentId) ||
+            (projectAuthor(get(project(id)).data) && request.resource.data.status == 'Not Started' &&
+              request.resource.data.title is string && request.resource.data.title.size() > 0 &&
+              validPlannedDates(request.resource.data) &&
+              request.resource.data.get('actualEndDate', null) == null)) &&
+          validAssignee(request.resource.data) &&
           validTaskStatus(request.resource.data) &&
           request.resource.data.get('activeSessionId', null) == null &&
           request.resource.data.get('actualStartDate', null) == null &&
           request.resource.data.get('timeTrackingStarted', false) == false;
-        allow delete: if (owner() || head(get(project(id)).data.departmentId)) &&
+        allow delete: if !reviewLocked(get(project(id)).data) &&
+          resource.data.get('reviewEventId', null) == null && canDeleteProject(get(project(id)).data) &&
           (resource.data.get('activeSessionId', null) == null ||
             getAfter(timeEntry(resource.data.activeSessionId)).data.endedAt == request.time);
         allow update: if request.resource.data.departmentId == resource.data.departmentId &&
           validTaskStatus(request.resource.data) && validTaskTiming(id, taskId) &&
-          ((canManage(resource.data.departmentId) &&
+          validCompletionMarker(id, taskId) && !reviewLocked(get(project(id)).data) &&
+          (taskReviewUpdate() ||
+          (!reviewLocked(resource.data) && sameReview(resource.data, request.resource.data) &&
+            (request.resource.data.status != 'Completed' || resource.data.status == 'Completed') &&
+            ((canManage(resource.data.departmentId) &&
               (request.resource.data.assignedUserId == resource.data.assignedUserId ||
                 validAssignee(request.resource.data))) ||
+            authorEditsTask(id) ||
             (belongs(resource.data.departmentId) && resource.data.assignedUserId == uid() &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-                ['status','actualEndDate','lastUpdated','actualStartDate','activeSessionId','activeTimerUserId','timeTrackingStarted']
-              )));
+                ['status','actualEndDate','lastUpdated','actualStartDate','activeSessionId','activeTimerUserId','timeTrackingStarted','completionEventId']
+              )))));
+        match /reviewEvents/{eventId} {
+          function parentTask() { return /databases/$(db)/documents/projects/$(id)/tasks/$(taskId); }
+          allow read: if canManage(get(project(id)).data.departmentId) ||
+            (belongs(get(project(id)).data.departmentId) && get(parentTask()).data.assignedUserId == uid());
+          allow create: if linkedReviewEvent(parentTask(), eventId);
+        }
       }
     }
     match /{path=**}/tasks/{taskId} {

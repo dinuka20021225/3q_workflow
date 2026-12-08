@@ -43,7 +43,6 @@ dependencies:
   google_fonts: ^9.0.0
   cloud_firestore: ^5.6.12
   calendar_date_picker2: ^2.0.1
-  percent_indicator: ^4.2.5
   flutter_slidable: ^4.0.0
   flutter_launcher_icons: ^0.14.4
   rxdart: ^0.28.0

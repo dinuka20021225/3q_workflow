@@ -11,17 +11,20 @@ ThemeData workflowTheme(Brightness brightness) {
     surface: dark ? const Color(0xFF181E22) : const Color(0xFFF9FAF7),
   );
   final base = ThemeData(useMaterial3: true, colorScheme: colors);
-  final text = GoogleFonts.dmSansTextTheme(base.textTheme);
+  final text = GoogleFonts.dmSansTextTheme(base.textTheme)
+      .apply(bodyColor: colors.onSurface, displayColor: colors.onSurface);
+  final background = dark ? const Color(0xFF101518) : const Color(0xFFF0F3EF);
   return base.copyWith(
     textTheme: text,
-    scaffoldBackgroundColor: dark
-        ? const Color(0xFF101518)
-        : const Color(0xFFF0F3EF),
+    scaffoldBackgroundColor: background,
     appBarTheme: AppBarTheme(
-      backgroundColor: dark ? const Color(0xFF101518) : const Color(0xFFF0F3EF),
+      backgroundColor: background,
       foregroundColor: colors.onSurface,
       surfaceTintColor: Colors.transparent,
-      titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      titleTextStyle: text.titleLarge?.copyWith(
+        color: colors.onSurface,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     cardTheme: CardThemeData(
       color: colors.surface,
@@ -38,6 +41,10 @@ ThemeData workflowTheme(Brightness brightness) {
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: colors.outlineVariant),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: colors.primary, width: 2),
       ),
     ),
   );

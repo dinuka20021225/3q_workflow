@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/task_time_entry.dart';
 import '../models/work_schedule.dart';
 import '../provider/home_data_provider.dart';
 
@@ -14,27 +15,8 @@ class TrackedWorkTime extends StatefulWidget {
     required this.projectId,
     required this.taskId,
     this.trackingStarted = false,
-  }) : userId = null,
-       day = null,
-       departmentId = null;
-  const TrackedWorkTime.day({
-    super.key,
-    required this.userId,
-    required this.day,
-    this.departmentId,
-  }) : projectId = null,
-       taskId = null,
-       trackingStarted = false;
-  const TrackedWorkTime.department({
-    super.key,
-    required this.departmentId,
-    required this.day,
-  }) : projectId = null,
-       taskId = null,
-       userId = null,
-       trackingStarted = false;
-  final String? projectId, taskId, userId, departmentId;
-  final DateTime? day;
+  });
+  final String projectId, taskId;
   final bool trackingStarted;
   @override
   State<TrackedWorkTime> createState() => _TrackedWorkTimeState();
@@ -71,48 +53,31 @@ class _TrackedWorkTimeState extends State<TrackedWorkTime> {
     if (session.timeLoading) return const Text('Loading working time…');
     final entries = session.timeEntries
         .where(
-          (entry) => widget.day != null && widget.userId == null
-              ? entry.departmentId == widget.departmentId &&
-                    entry.employeeId != session.access?.ownerUid
-              : widget.userId != null
-              ? entry.employeeId == widget.userId &&
-                    (widget.departmentId == null ||
-                        entry.departmentId == widget.departmentId)
-              : entry.projectId == widget.projectId &&
-                    entry.taskId == widget.taskId,
+          (entry) =>
+              entry.projectId == widget.projectId &&
+              entry.taskId == widget.taskId,
         )
         .toList();
-    if (widget.taskId != null && entries.isEmpty && !widget.trackingStarted)
+    final task = session
+        .tasksFor(widget.projectId)
+        .where((task) => task.id == widget.taskId)
+        .firstOrNull;
+    if (!session.isAdmin &&
+        entries.isEmpty &&
+        task?.assignedUserId != session.userId)
+      return const SizedBox.shrink();
+    if (entries.isEmpty && !widget.trackingStarted)
       return const Text('Working time · Not tracked');
     final now = DateTime.now();
-    final duration = entries.fold(
-      Duration.zero,
-      (sum, entry) => sum + entry.workingTime(day: widget.day, now: now),
-    );
+    final duration = TaskTimeEntry.totalWorkingTime(entries, now: now);
     final active = entries.any((entry) => entry.endedAt == null);
-    final suffix = widget.day != null
-        ? widget.userId == null
-              ? ''
-              : WorkSchedule.capacity(widget.day!) == Duration.zero
-              ? ' · Non-working day'
-              : ' · Scheduled ${WorkSchedule.format(WorkSchedule.capacity(widget.day!))}'
-        : active
-        ? WorkSchedule.isWorking(now)
-              ? ' · Running'
-              : ' · Outside working hours'
-        : '';
-    final timerState =
-        widget.day != null &&
-            widget.userId != null &&
-            active &&
-            WorkSchedule.date(WorkSchedule.local(now)) ==
-                WorkSchedule.date(widget.day!)
+    final suffix = active
         ? WorkSchedule.isWorking(now)
               ? ' · Running'
               : ' · Outside working hours'
         : '';
     return Text(
-      'Working time · ${WorkSchedule.format(duration)}$suffix$timerState',
+      'Working time · ${WorkSchedule.format(duration)}$suffix',
       style: Theme.of(context).textTheme.bodySmall,
     );
   }

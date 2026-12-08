@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:_3q_workflow/services/auth_service.dart';
 import 'package:_3q_workflow/routers/route_paths.dart';
 
+import '../../widgets/loading_status.dart';
+
 class SigninPage extends StatefulWidget {
   final AuthService? authService;
   const SigninPage({super.key, this.authService});
@@ -42,8 +44,15 @@ class _SigninPageState extends State<SigninPage> {
       }
     } catch (error) {
       if (!mounted) return;
+      final colors = Theme.of(context).colorScheme;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("$error"), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text(
+            '$error',
+            style: TextStyle(color: colors.onErrorContainer),
+          ),
+          backgroundColor: colors.errorContainer,
+        ),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -176,13 +185,7 @@ class _SigninPageState extends State<SigninPage> {
                         ),
                         onPressed: _isLoading ? null : _signIn,
                         child: _isLoading
-                            ? SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              )
+                            ? const LoadingStatus('Signing in…', compact: true)
                             : const Text('Sign In'),
                       ),
                       const SizedBox(height: 32),

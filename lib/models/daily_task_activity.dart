@@ -1,6 +1,9 @@
 import 'project_model.dart';
+import 'task_completion.dart';
 import 'task_model.dart';
+import 'task_schedule.dart';
 import 'task_time_entry.dart';
+import 'work_review.dart';
 import 'work_schedule.dart';
 
 class DailyTaskActivity {
@@ -10,15 +13,23 @@ class DailyTaskActivity {
     required this.projectName,
     required this.entries,
     this.task,
+    this.dueAt,
+    this.recordedTitle,
     required this.completedToday,
+    this.review,
   });
   final String projectId, taskId, projectName;
   final TaskModel? task;
+  final DateTime? dueAt;
+  final String? recordedTitle;
   final List<TaskTimeEntry> entries;
   final bool completedToday;
+  final EmployeeTaskReview? review;
   bool get running => entries.any((entry) => entry.endedAt == null);
-  bool get hasActivity => entries.isNotEmpty || completedToday;
-  String get title => task?.title ?? 'Removed or unavailable task';
+  bool get hasActivity =>
+      entries.isNotEmpty || completedToday || review?.hasActivityOnDay == true;
+  String get title =>
+      recordedTitle ?? task?.title ?? 'Removed or unavailable task';
   Duration time(DateTime day, DateTime now) => entries.fold(
     Duration.zero,
     (sum, entry) => sum + entry.workingTime(day: day, now: now),
@@ -35,10 +46,23 @@ List<DailyTaskActivity> dailyTaskActivities({
   required DateTime now,
   String? departmentId,
   bool includeAvailable = false,
+  Iterable<TaskCompletion> history = const [],
+  Map<(String, String), EmployeeTaskReview> reviews = const {},
 }) {
   final start = WorkSchedule.date(day).subtract(WorkSchedule.offset);
   final end = start.add(const Duration(days: 1));
   final sessions = <(String, String), List<TaskTimeEntry>>{};
+  final completions =
+      completionsOnDay(
+        projects: projects,
+        tasksFor: tasksFor,
+        history: history,
+        day: day,
+      )..removeWhere(
+        (_, event) =>
+            event.employeeId != userId ||
+            (departmentId != null && event.departmentId != departmentId),
+      );
   for (final entry in entries) {
     final began = entry.startedAt;
     final ended = entry.endedAt ?? now;
@@ -59,14 +83,12 @@ List<DailyTaskActivity> dailyTaskActivities({
     for (final task in tasksFor(project.id)) {
       if (task.id == null) continue;
       final records = sessions.remove((project.id!, task.id!)) ?? [];
-      final completed =
-          task.assignedUserId == userId &&
-          task.status == 'Completed' &&
-          task.actualEndDate != null &&
-          WorkSchedule.date(WorkSchedule.local(task.actualEndDate!)) ==
-              WorkSchedule.date(day);
+      final completion = completions.remove((project.id!, task.id!));
+      final completed = completion != null;
+      final review = reviews[(project.id!, task.id!)];
       if (records.isEmpty &&
           !completed &&
+          review?.hasActivityOnDay != true &&
           !(includeAvailable &&
               task.assignedUserId == userId &&
               task.status != 'Completed'))
@@ -77,20 +99,37 @@ List<DailyTaskActivity> dailyTaskActivities({
           taskId: task.id!,
           projectName: project.projectName,
           task: task,
+          dueAt: taskDueAt(task.endDate, project.deadlineAt),
+          recordedTitle: completion?.title,
           entries: records,
           completedToday: completed,
+          review: review,
         ),
       );
     }
   }
   for (final item in sessions.entries) {
+    final completion = completions.remove(item.key);
     result.add(
       DailyTaskActivity(
         projectId: item.key.$1,
         taskId: item.key.$2,
         projectName: 'Previous project',
         entries: item.value,
-        completedToday: false,
+        completedToday: completion != null,
+        recordedTitle: completion?.title,
+      ),
+    );
+  }
+  for (final completion in completions.values) {
+    result.add(
+      DailyTaskActivity(
+        projectId: completion.projectId,
+        taskId: completion.taskId,
+        projectName: 'Previous project',
+        entries: const [],
+        completedToday: true,
+        recordedTitle: completion.title,
       ),
     );
   }

@@ -1,8 +1,12 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../provider/home_data_provider.dart';
+import '../../services/workspace_service.dart';
+import '../../widgets/department_setup_prompt.dart';
+import '../../widgets/loading_status.dart';
+import '../../widgets/pending_confirmation.dart';
 import '../../widgets/user_avatar.dart';
 
 class DepartmentsPage extends StatefulWidget {
@@ -13,12 +17,14 @@ class DepartmentsPage extends StatefulWidget {
 
 class _DepartmentsPageState extends State<DepartmentsPage> {
   late final service = context.read<HomeDataProvider>().workspace!;
-  late final departments = service.departments.orderBy('name').snapshots();
-  bool busy = false;
+  String? _pendingMessage;
+  bool get busy => _pendingMessage != null;
 
-  Future<void> _run(Future<void> Function() action) async {
+  void _createDepartment() => context.push<String>('/departments/new');
+
+  Future<void> _run(String message, Future<void> Function() action) async {
     if (busy) return;
-    setState(() => busy = true);
+    setState(() => _pendingMessage = message);
     try {
       await action();
     } catch (error) {
@@ -26,86 +32,81 @@ class _DepartmentsPageState extends State<DepartmentsPage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$error')));
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) setState(() => _pendingMessage = null);
     }
   }
 
-  Future<void> _nameDepartment({String? id, String name = ''}) =>
-      _run(() async {
-        var value = name;
-        final result = await showDialog<String>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            scrollable: true,
-            title: Text(id == null ? 'Create department' : 'Edit department'),
-            content: TextFormField(
-              initialValue: name,
-              onChanged: (text) => value = text,
-              decoration: const InputDecoration(labelText: 'Department name'),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () {
-                  if (value.trim().isNotEmpty)
-                    Navigator.pop(dialog, value.trim());
-                },
-                child: const Text('Save'),
-              ),
-            ],
-          ),
-        );
-        if (result == null || !mounted) return;
-        if (id == null) {
-          await service.createDepartment(result);
-        } else {
-          await service.renameDepartment(id, result);
-        }
-      });
-
-  Future<void> _delete(String id, String name) => _run(() async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _renameDepartment(String id, String name) async {
+    if (busy) return;
+    var value = name;
+    final result = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
         scrollable: true,
-        title: Text('Delete $name?'),
-        content: const Text('Only empty departments can be deleted.'),
+        title: const Text('Edit department'),
+        content: TextFormField(
+          initialValue: name,
+          onChanged: (text) => value = text,
+          decoration: const InputDecoration(labelText: 'Department name'),
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
+            onPressed: () => Navigator.pop(dialog),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Delete'),
+            onPressed: () {
+              if (value.trim().isNotEmpty) Navigator.pop(dialog, value.trim());
+            },
+            child: const Text('Save'),
           ),
         ],
       ),
     );
-    if (confirmed == true && mounted) await service.removeDepartment(id);
-  });
-
-  Future<void> _assign(String id, {bool asHead = false}) => _run(() async {
-    final session = context.read<HomeDataProvider>();
-    final pending = await service.pendingUsers().first;
-    final candidates = <String, String>{
-      for (final doc in pending.docs)
-        doc.id: '${doc.data()['name']} · ${doc.data()['email']}',
-    };
-    if (asHead) {
-      final employees = await service.members
-          .where('departmentId', isEqualTo: id)
-          .get();
-      for (final employee in employees.docs) {
-        final user = session.userById(employee.id);
-        if (user != null) candidates[user.id] = '${user.name} · ${user.email}';
-      }
+    if (result != null && mounted) {
+      await _run(
+        'Renaming department…',
+        () => service.renameDepartment(id, result),
+      );
     }
-    candidates.remove(session.access?.ownerUid);
-    if (!mounted) return;
+  }
+
+  Future<void> _delete(String id, String name) async {
+    if (busy) return;
+    await confirmDeletion(
+      context,
+      title: 'Delete $name?',
+      description: 'Only empty departments can be deleted.',
+      pendingMessage: 'Deleting department…',
+      errorMessage: 'Could not delete this department. Check that it is empty and try again.',
+      onDelete: () => service.removeDepartment(id),
+    );
+  }
+
+  Future<void> _assign(String id, {bool asHead = false}) async {
+    if (busy) return;
+    final session = context.read<HomeDataProvider>();
+    final candidates = <String, String>{};
+    var loaded = false;
+    await _run('Loading available employees…', () async {
+      final pending = await service.pendingUsers().first;
+      for (final doc in pending.docs) {
+        candidates[doc.id] = '${doc.data()['name']} · ${doc.data()['email']}';
+      }
+      if (asHead) {
+        final employees = await service.members
+            .where('departmentId', isEqualTo: id)
+            .get();
+        for (final employee in employees.docs) {
+          final user = session.userById(employee.id);
+          if (user != null)
+            candidates[user.id] = '${user.name} · ${user.email}';
+        }
+      }
+      candidates.remove(session.access?.ownerUid);
+      loaded = true;
+    });
+    if (!mounted || !loaded) return;
     final uid = await showDialog<String>(
       context: context,
       builder: (dialog) => SimpleDialog(
@@ -129,9 +130,13 @@ class _DepartmentsPageState extends State<DepartmentsPage> {
         ],
       ),
     );
-    if (uid != null && mounted)
-      await service.assignEmployee(id, uid, asHead: asHead);
-  });
+    if (uid != null && mounted) {
+      await _run(
+        asHead ? 'Assigning department head…' : 'Assigning employee…',
+        () => service.assignEmployee(id, uid, asHead: asHead),
+      );
+    }
+  }
 
   Widget _headDepartment(HomeDataProvider session) {
     final id = session.departmentId;
@@ -172,7 +177,6 @@ class _DepartmentsPageState extends State<DepartmentsPage> {
                         icon: const Icon(Icons.person_add_outlined),
                         label: const Text('Add employee'),
                       ),
-                      if (busy) const LinearProgressIndicator(),
                     ],
                   ),
                 ),
@@ -186,7 +190,7 @@ class _DepartmentsPageState extends State<DepartmentsPage> {
                   child: const Text('Retry loading team'),
                 )
               else if (session.usersLoading)
-                const Center(child: CircularProgressIndicator())
+                const LoadingStatus('Loading team members…')
               else if (people.isEmpty)
                 const Text('No team members yet.')
               else
@@ -209,6 +213,164 @@ class _DepartmentsPageState extends State<DepartmentsPage> {
     );
   }
 
+  Widget _ownerDepartments(HomeDataProvider session) {
+    if (session.departmentsError != null) {
+      return Center(
+        child: TextButton(
+          onPressed: session.retryDepartments,
+          child: const Text('Retry loading departments'),
+        ),
+      );
+    }
+    if (session.departmentsLoading) {
+      return const LoadingStatus('Loading departments…');
+    }
+    final departments = session.departmentLabels.entries.toList()
+      ..sort((a, b) => a.value.name.compareTo(b.value.name));
+    if (departments.isEmpty) {
+      return DepartmentSetupPrompt(
+        title: 'No departments yet',
+        description:
+            'Create a department to organize its projects and team members.',
+        onCreate: _createDepartment,
+      );
+    }
+    return SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              if (session.usersError != null)
+                TextButton(
+                  onPressed: session.retry,
+                  child: const Text('Retry loading team'),
+                ),
+              for (final department in departments)
+                _departmentCard(session, department.key, department.value),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _departmentCard(
+    HomeDataProvider session,
+    String id,
+    DepartmentLabel department,
+  ) {
+    final theme = Theme.of(context);
+    final head = session.userById(department.headUid);
+    final memberNames =
+        session.users
+            .where(
+              (user) =>
+                  user.departmentId == id &&
+                  user.id != department.headUid &&
+                  user.id != session.access?.ownerUid,
+            )
+            .map((user) => user.name)
+            .toList()
+          ..sort();
+    final teamAvailable = !session.usersLoading && session.usersError == null;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          ListTile(
+            contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 6, 8, 6),
+            leading: CircleAvatar(
+              backgroundColor: theme.colorScheme.primaryContainer,
+              foregroundColor: theme.colorScheme.onPrimaryContainer,
+              child: const Icon(Icons.groups_outlined),
+            ),
+            title: Text(department.name, style: theme.textTheme.titleMedium),
+            trailing: PopupMenuButton<String>(
+              enabled: !busy,
+              tooltip: 'Department settings',
+              onSelected: (action) {
+                switch (action) {
+                  case 'employee':
+                    _assign(id);
+                  case 'head':
+                    _assign(id, asHead: true);
+                  case 'edit':
+                    _renameDepartment(id, department.name);
+                  case 'clear':
+                    _run('Removing head role…', () => service.clearHead(id));
+                  case 'delete':
+                    _delete(id, department.name);
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'employee',
+                  child: Text('Add employee'),
+                ),
+                PopupMenuItem(
+                  value: 'head',
+                  child: Text(
+                    department.headUid == null ? 'Choose head' : 'Change head',
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'edit',
+                  child: Text('Rename department'),
+                ),
+                if (department.headUid != null)
+                  const PopupMenuItem(
+                    value: 'clear',
+                    child: Text('Remove head role'),
+                  ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Delete department'),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, indent: 16, endIndent: 16),
+          ListTile(
+            dense: true,
+            leading: head == null
+                ? const Icon(Icons.badge_outlined)
+                : UserAvatar.forUser(head, radius: 16),
+            title: const Text('Department head'),
+            subtitle: Text(
+              head?.name ??
+                  (department.headUid == null
+                      ? 'Unassigned'
+                      : session.usersLoading
+                      ? 'Loading department head…'
+                      : 'Name unavailable'),
+            ),
+          ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.people_outline),
+            title: Text(
+              teamAvailable ? 'Members (${memberNames.length})' : 'Members',
+            ),
+            subtitle: Text(
+              session.usersLoading
+                  ? 'Loading members…'
+                  : !teamAvailable
+                  ? 'Member list unavailable'
+                  : memberNames.isEmpty
+                  ? 'No members yet'
+                  : memberNames.join(', '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = context.watch<HomeDataProvider>();
@@ -216,121 +378,33 @@ class _DepartmentsPageState extends State<DepartmentsPage> {
       appBar: AppBar(
         title: const Text('Departments'),
         actions: [
-          if (session.isOwner)
+          if (session.isOwner && session.departmentLabels.isNotEmpty)
             IconButton(
               tooltip: 'Create department',
               icon: const Icon(Icons.add),
-              onPressed: busy ? null : () => _nameDepartment(),
+              onPressed: busy ? null : _createDepartment,
             ),
         ],
       ),
-      body: !session.isAdmin
+      body: session.accessError != null
+          ? const Center(child: Text('Could not load workspace access.'))
+          : session.workspace != null && session.access == null
+          ? const LoadingStatus('Loading workspace access…')
+          : !session.isAdmin
           ? const Center(child: Text('Department management is unavailable.'))
-          : !session.isOwner
-          ? _headDepartment(session)
-          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: departments,
-              builder: (context, snapshot) {
-                if (snapshot.hasError)
-                  return Center(
-                    child: Text(
-                      'Unable to load departments: ${snapshot.error}',
-                    ),
-                  );
-                if (!snapshot.hasData)
-                  return const Center(child: CircularProgressIndicator());
-                return ListView(
-                  children: [
-                    for (final entry in snapshot.data!.docs.where(
-                      (doc) => doc.data()['archived'] != true,
-                    ))
-                      Card(
-                        margin: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 6,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                entry.data()['name'] as String,
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                session
-                                        .userById(
-                                          entry.data()['headUid'] as String?,
-                                        )
-                                        ?.name ??
-                                    'No department head',
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  FilledButton.tonalIcon(
-                                    onPressed: busy
-                                        ? null
-                                        : () => _assign(entry.id),
-                                    icon: const Icon(Icons.person_add_outlined),
-                                    label: const Text('Add employee'),
-                                  ),
-                                  TextButton(
-                                    onPressed: busy
-                                        ? null
-                                        : () => _assign(entry.id, asHead: true),
-                                    child: const Text('Choose head'),
-                                  ),
-                                  PopupMenuButton<String>(
-                                    enabled: !busy,
-                                    tooltip: 'Department settings',
-                                    onSelected: (action) {
-                                      final name =
-                                          entry.data()['name'] as String;
-                                      switch (action) {
-                                        case 'edit':
-                                          _nameDepartment(
-                                            id: entry.id,
-                                            name: name,
-                                          );
-                                        case 'clear':
-                                          _run(
-                                            () => service.clearHead(entry.id),
-                                          );
-                                        case 'delete':
-                                          _delete(entry.id, name);
-                                      }
-                                    },
-                                    itemBuilder: (_) => [
-                                      const PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Rename department'),
-                                      ),
-                                      if (entry.data()['headUid'] != null)
-                                        const PopupMenuItem(
-                                          value: 'clear',
-                                          child: Text('Remove head role'),
-                                        ),
-                                      const PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text('Delete department'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
+          : Column(
+              children: [
+                if (_pendingMessage case final message?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: LoadingStatus(message, compact: true),
+                  ),
+                Expanded(
+                  child: session.isOwner
+                      ? _ownerDepartments(session)
+                      : _headDepartment(session),
+                ),
+              ],
             ),
     );
   }

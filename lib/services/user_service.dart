@@ -43,6 +43,26 @@ class UserService {
       .snapshots()
       .map(_mapSnapshotToUsers);
 
+  Stream<UserModel?> watchDirectoryProfile(String uid) => _firestore
+      .collection('userDirectory')
+      .doc(uid)
+      .snapshots()
+      .map((snapshot) {
+        final name = snapshot.data()?['name'];
+        return name is String && name.trim().isNotEmpty
+            ? UserModel.fromJson({'id': uid, 'name': name})
+            : null;
+      });
+
+  Future<void> ensureDirectoryEntry(UserModel user) async {
+    final entry = _firestore.collection('userDirectory').doc(user.id);
+    await _firestore.runTransaction((transaction) async {
+      if (!(await transaction.get(entry)).exists) {
+        transaction.set(entry, {'name': user.name});
+      }
+    });
+  }
+
   Stream<List<UserModel>> getDepartmentUsersStream(String departmentId) =>
       _firestore
           .collection('users')

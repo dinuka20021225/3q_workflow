@@ -1,4 +1,3 @@
-import 'package:_3q_workflow/constants/app_colors.dart';
 import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/models/task_model.dart';
 import 'package:_3q_workflow/models/user_model.dart';
@@ -8,14 +7,23 @@ import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 import 'package:_3q_workflow/widgets/small_button.dart';
+import 'package:_3q_workflow/widgets/task_date_field.dart';
 import 'package:_3q_workflow/widgets/user_avatar.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
+import '../../../widgets/loading_status.dart';
+
 class AddTaskPage extends StatefulWidget {
-  const AddTaskPage({super.key, this.departmentId});
+  const AddTaskPage({
+    super.key,
+    this.departmentId,
+    this.allowSelfAssignment = false,
+    this.projectDeadline,
+  });
   final String? departmentId;
+  final bool allowSelfAssignment;
+  final DateTime? projectDeadline;
 
   @override
   State<AddTaskPage> createState() => _AddTaskPageState();
@@ -23,50 +31,26 @@ class AddTaskPage extends StatefulWidget {
 
 class _AddTaskPageState extends State<AddTaskPage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  final TextEditingController _timeController = TextEditingController();
   final TextEditingController _taskController = TextEditingController();
 
-  List<DateTime?> _selectedDates = [];
+  TaskDates? _dates;
   List<String> _taskTitles = [];
   UserModel? _assignedUser;
 
   @override
   void dispose() {
-    _timeController.dispose();
     _taskController.dispose();
     super.dispose();
-  }
-
-  Future<void> _selectDateRange(BuildContext context) async {
-    final results = await showCalendarDatePicker2Dialog(
-      context: context,
-      config: CalendarDatePicker2WithActionButtonsConfig(
-        calendarType: CalendarDatePicker2Type.range,
-        disableMonthPicker: true,
-      ),
-      dialogSize: const Size(325, 400),
-      value: _selectedDates,
-      borderRadius: BorderRadius.circular(15),
-    );
-
-    if (mounted &&
-        results != null &&
-        results.length == 2 &&
-        results.every((date) => date != null)) {
-      setState(() {
-        _selectedDates = results;
-        _timeController.text =
-            "${_formatDate(_selectedDates[0]!)} - ${_formatDate(_selectedDates[1]!)}";
-      });
-    }
   }
 
   Future<void> _selectUser(BuildContext context) async {
     final result = await showDialog<UserModel>(
       barrierDismissible: false,
       context: context,
-      builder: (context) =>
-          UserSelectionDialog(departmentId: widget.departmentId),
+      builder: (context) => UserSelectionDialog(
+        departmentId: widget.departmentId,
+        allowSelf: widget.allowSelfAssignment,
+      ),
     );
 
     if (result != null && mounted) {
@@ -93,16 +77,13 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
   TaskModel? _createTaskModel() {
     if (_taskController.text.trim().isNotEmpty) _addTask();
-    if (_taskTitles.isEmpty ||
-        _selectedDates.length != 2 ||
-        _selectedDates.any((date) => date == null))
-      return null;
-    if (_selectedDates[1]!.isBefore(_selectedDates[0]!)) return null;
+    final dates = _dates;
+    if (_taskTitles.isEmpty || dates == null) return null;
 
     return TaskModel(
       title: _taskTitles.join(", "),
-      startDate: _selectedDates[0]!,
-      endDate: _selectedDates[1]!,
+      startDate: dates.start,
+      endDate: dates.end,
       assignedUserId: _assignedUser?.id,
       assignedUserName: _assignedUser?.name,
     );
@@ -110,6 +91,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: Text("Add Task", style: AppTextStyle.headline2)),
       body: SafeArea(
@@ -120,25 +102,20 @@ class _AddTaskPageState extends State<AddTaskPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                GestureDetector(
-                  onTap: () => _selectDateRange(context),
-                  child: AbsorbPointer(
-                    child: CustomTextFormField(
-                      controller: _timeController,
-                      label: "Time Period",
-                      hintText: "Select date range",
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please select a date range';
-                        }
-                        return null;
-                      },
-                      obscureText: false,
-                      keyboardType: TextInputType.datetime,
-                    ),
-                  ),
+                Text(
+                  'Schedule',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                TaskDateField(
+                  projectDeadline: widget.projectDeadline,
+                  onSaved: (dates) => _dates = dates,
                 ),
                 const SizedBox(height: 15),
+                Text(
+                  'Assignment',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -154,10 +131,15 @@ class _AddTaskPageState extends State<AddTaskPage> {
                   ],
                 ),
                 const SizedBox(height: 20),
+                Text(
+                  'Task details',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
+                    color: colors.surface,
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(
@@ -190,7 +172,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
                         Container(
                           padding: const EdgeInsets.all(15),
                           decoration: BoxDecoration(
-                            color: AppColors.greyColor.withValues(alpha: 0.1),
+                            color: colors.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Center(
@@ -210,9 +192,7 @@ class _AddTaskPageState extends State<AddTaskPage> {
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: AppColors.greyColor.withValues(
-                                  alpha: 0.1,
-                                ),
+                                color: colors.surfaceContainerHighest,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
@@ -256,16 +236,14 @@ class _AddTaskPageState extends State<AddTaskPage> {
                   text: "Add Task",
                   onPressed: () {
                     if (_formKey.currentState!.validate()) {
+                      _formKey.currentState!.save();
                       final task = _createTaskModel();
                       if (task != null) {
-                        Navigator.of(context)
-                            .pop(task); // This is the key change
+                        Navigator.of(context).pop(task);
                       } else {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text(
-                              'Please add at least one task and select dates',
-                            ),
+                            content: Text('Please add at least one task'),
                           ),
                         );
                       }
@@ -279,15 +257,16 @@ class _AddTaskPageState extends State<AddTaskPage> {
       ),
     );
   }
-
-  String _formatDate(DateTime date) {
-    return "${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}";
-  }
 }
 
 class UserSelectionDialog extends StatefulWidget {
-  const UserSelectionDialog({super.key, this.departmentId});
+  const UserSelectionDialog({
+    super.key,
+    this.departmentId,
+    this.allowSelf = false,
+  });
   final String? departmentId;
+  final bool allowSelf;
 
   @override
   State<UserSelectionDialog> createState() => _UserSelectionDialogState();
@@ -311,7 +290,7 @@ class _UserSelectionDialogState extends State<UserSelectionDialog> {
         data.users
             .where(
               (user) =>
-                  user.id != data.userId &&
+                  (widget.allowSelf || user.id != data.userId) &&
                   (user.name.toLowerCase().contains(_query) ||
                       user.email.toLowerCase().contains(_query)),
             )
@@ -357,7 +336,7 @@ class _UserSelectionDialogState extends State<UserSelectionDialog> {
                 if (data.usersLoading ||
                     snapshot.connectionState == ConnectionState.waiting)
                   const SliverToBoxAdapter(
-                    child: Center(child: CircularProgressIndicator()),
+                    child: LoadingStatus('Loading department members…'),
                   )
                 else if (data.usersError != null)
                   SliverToBoxAdapter(

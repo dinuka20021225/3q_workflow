@@ -5,6 +5,8 @@ import 'package:_3q_workflow/provider/home_data_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../widgets/loading_status.dart';
+
 class CreateProjectPage extends StatelessWidget {
   const CreateProjectPage({super.key});
 
@@ -16,7 +18,7 @@ class CreateProjectPage extends StatelessWidget {
       return Scaffold(
         body: Center(
           child: data.profileError == null
-              ? const CircularProgressIndicator()
+              ? const LoadingStatus('Loading your profile…')
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [

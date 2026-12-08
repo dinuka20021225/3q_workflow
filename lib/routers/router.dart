@@ -2,10 +2,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/project_model.dart';
+import '../models/project_stage.dart';
 import '../pages/auth_pages/forgot_password_page.dart';
 import '../pages/auth_pages/signin_page.dart';
 import '../pages/auth_pages/signup_page.dart';
 import '../pages/main_page.dart';
+import '../pages/navigation_pages/create_department_page.dart';
 import '../pages/navigation_pages/create_project_page.dart';
 import '../pages/navigation_pages/departments_page.dart';
 import '../pages/navigation_pages/daily_work_page.dart';
@@ -13,9 +15,11 @@ import '../pages/navigation_pages/home_page.dart';
 import '../pages/navigation_pages/ongoing_project_nested_pages/project_detail_page.dart';
 import '../pages/navigation_pages/ongoing_project_page.dart';
 import '../pages/navigation_pages/signout_page.dart';
+import '../pages/navigation_pages/reviews_page.dart';
 import '../pages/navigation_pages/users_page.dart';
 import '../provider/home_data_provider.dart';
 import 'route_paths.dart';
+import '../widgets/loading_status.dart';
 
 GoRouter createAppRouter(
   HomeDataProvider session, {
@@ -70,19 +74,43 @@ GoRouter createAppRouter(
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/ongoing',
+                path: '/projects',
                 builder: (_, _) => const OngoingProjectPage(),
               ),
               GoRoute(
+                path: '/urgent-projects',
+                builder: (_, _) => const OngoingProjectPage(urgentOnly: true),
+              ),
+              GoRoute(
+                path: '/ongoing',
+                builder: (_, _) =>
+                    const OngoingProjectPage(stage: ProjectStage.ongoing),
+              ),
+              GoRoute(
                 path: '/not-started',
-                builder: (_, _) => const OngoingProjectPage(notStarted: true),
+                builder: (_, _) =>
+                    const OngoingProjectPage(stage: ProjectStage.notStarted),
               ),
             ],
           ),
           _branch('/create', const CreateProjectPage()),
-          _branch('/finished', const OngoingProjectPage(completed: true)),
+          _branch(
+            '/finished',
+            const OngoingProjectPage(stage: ProjectStage.finished),
+          ),
           _branch('/users', const UsersPage()),
-          _branch('/today', const DailyWorkPage()),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/today',
+                builder: (_, state) => DailyWorkPage(
+                  team: state.uri.queryParameters['view'] == 'team',
+                  myWork: state.uri.queryParameters['view'] == 'my-work',
+                  departmentId: state.uri.queryParameters['department'],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
       GoRoute(
@@ -90,12 +118,19 @@ GoRouter createAppRouter(
         builder: (_, _) => const DailyWorkPage(team: true),
       ),
       GoRoute(path: '/departments', builder: (_, _) => const DepartmentsPage()),
+      GoRoute(
+        path: '/departments/new',
+        builder: (_, _) => const CreateDepartmentPage(),
+      ),
       GoRoute(path: '/profile', builder: (_, _) => const SignoutPage()),
+      GoRoute(path: '/reviews', builder: (_, _) => const ReviewsPage()),
       GoRoute(path: '/signout', redirect: (_, _) => '/profile'),
       GoRoute(
         path: '/projects/:projectId',
-        builder: (_, state) =>
-            ProjectDetailPage(projectId: state.pathParameters['projectId']!),
+        builder: (_, state) => ProjectDetailPage(
+          projectId: state.pathParameters['projectId']!,
+          focusTaskId: state.uri.queryParameters['task'],
+        ),
       ),
       GoRoute(
         path: '/projectDetail',
@@ -103,7 +138,7 @@ GoRouter createAppRouter(
           final extra = state.extra;
           final project = extra is Map ? extra['project'] : null;
           final id = project is ProjectModel ? project.id : null;
-          return id == null || id.isEmpty ? '/ongoing' : projectLocation(id);
+          return id == null || id.isEmpty ? '/projects' : projectLocation(id);
         },
       ),
     ],
@@ -119,5 +154,5 @@ class _LoadingPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      const Scaffold(body: Center(child: CircularProgressIndicator()));
+      const Scaffold(body: LoadingStatus('Opening workspace…'));
 }

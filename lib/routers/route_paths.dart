@@ -1,5 +1,7 @@
-String projectLocation(String projectId) =>
-    '/projects/${Uri.encodeComponent(projectId)}';
+String projectLocation(String projectId, {String? taskId}) => Uri(
+  pathSegments: ['', 'projects', projectId],
+  queryParameters: taskId == null ? null : {'task': taskId},
+).toString();
 
 String authLocation(String path, String? destination) => Uri(
   path: path,

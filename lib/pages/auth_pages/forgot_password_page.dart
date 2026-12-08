@@ -9,6 +9,8 @@ import 'package:_3q_workflow/widgets/function.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
+import '../../widgets/loading_status.dart';
+
 class ForgotPasswordPage extends StatefulWidget {
   const ForgotPasswordPage({super.key});
 
@@ -94,6 +96,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 children: [
                   CustomTextFormField(
                     controller: _emailController,
+                    enabled: !_isLoading,
                     label: "Email",
                     obscureText: false,
                     validator: validateEmail,
@@ -102,12 +105,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                   ),
                   const SizedBox(height: 30),
                   if (_isLoading)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 20),
-                      child: CircularProgressIndicator(
-                        color: Theme.of(context).primaryColor,
-                      ),
-                    )
+                    const LoadingStatus('Sending reset link…')
                   else
                     CustomButton(
                       text: "Send Reset Link",

@@ -1,8 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../models/date_value.dart';
+import '../models/project_stage.dart';
 import '../models/task_model.dart';
+import '../models/task_schedule.dart';
+import '../models/work_review.dart';
+import 'project_write_snapshot.dart';
+import 'task_completion_service.dart';
 import 'task_time_service.dart';
-import '../widgets/helper_function.dart';
 
 class TaskService {
   final FirebaseFirestore _firestore;
@@ -25,22 +30,30 @@ class TaskService {
     final project = _firestore.collection('projects').doc(projectId);
     final taskRef = project.collection('tasks').doc(taskId);
     return _firestore.runTransaction((transaction) async {
-      final parent = await transaction.get(project);
-      if (!parent.exists) throw StateError('This project no longer exists.');
-      // The parent version protects the sibling snapshot from concurrent task
-      // writes through this service. Read the edited document in the transaction.
-      final snapshot = await project
-          .collection('tasks')
-          .get(const GetOptions(source: Source.server));
-      final tasks = snapshot.docs
-          .where((doc) => doc.id != taskRef.id)
-          .map(TaskModel.fromFirestore)
-          .toList();
-      final previous = taskId == null
-          ? null
-          : (await transaction.get(taskRef)).data();
+      final current = await readProjectForWrite(transaction, project);
+      if (current == null) throw StateError('This project no longer exists.');
+      if (current.stage == ProjectStage.finished ||
+          ReviewState.read(current.project['reviewStatus'])?.pending == true)
+        throw StateError('Projects are read-only during and after review.');
+      if (task != null) {
+        validateTaskDeadlines([task], dateValue(current.project['deadlineAt']));
+      }
+      final tasks = [
+        for (final entry in current.tasks.entries)
+          if (entry.key != taskRef.id) TaskModel.fromJson(entry.value),
+      ];
+      final previous = taskId == null ? null : current.tasks[taskId];
       if (taskId != null && previous == null) {
         throw StateError('This task no longer exists.');
+      }
+      final review = ReviewState.read(previous?['reviewStatus']);
+      if (review?.pending == true || review == ReviewState.approved) {
+        throw StateError('Submitted and approved tasks are read-only.');
+      }
+      if (delete &&
+          previous != null &&
+          taskHasStarted(TaskModel.fromJson(previous))) {
+        throw StateError('Tasks that have started can’t be removed.');
       }
       final requestedStatus = status ?? task?.status;
       final stopTimer = await TaskTimeService(_firestore).prepareStop(
@@ -55,6 +68,7 @@ class TaskService {
         clearTask: false,
       );
       stopTimer();
+      var recordedCompletion = false;
       if (delete) {
         transaction.delete(taskRef);
       } else {
@@ -72,21 +86,39 @@ class TaskService {
         data['actualEndDate'] = nextStatus == 'Completed'
             ? data['actualEndDate'] ?? Timestamp.now()
             : null;
-        final departmentId = parent.data()?['departmentId'];
+        final departmentId = current.project['departmentId'];
         if (departmentId != null) data['departmentId'] = departmentId;
         data['lastUpdated'] = FieldValue.serverTimestamp();
+        if (nextStatus == 'Completed' &&
+            previous != null &&
+            TaskModel.normalizeStatus(previous['status'] as String?) !=
+                'Completed') {
+          final event = TaskCompletionService(_firestore)
+              .record(transaction, taskRef, data);
+          if (event != null) {
+            recordedCompletion = true;
+            data['completionEventId'] = event;
+            data['actualEndDate'] = FieldValue.serverTimestamp();
+          }
+        }
         tasks.add(TaskModel.fromJson({...data, 'id': taskRef.id}));
         transaction.set(taskRef, data);
       }
       final completed =
-          tasks.isNotEmpty && tasks.every((t) => t.status == 'Completed');
+          current.project['reviewRequired'] != true &&
+          current.project['reviewStatus'] == null &&
+          tasks.every((task) => task.review == null) &&
+          tasks.isNotEmpty &&
+          tasks.every((t) => t.status == 'Completed');
       transaction.update(project, {
         'isCompleted': completed,
         'completedDate': completed
-            ? calculateProjectCompletionDate(tasks)
+            ? (recordedCompletion
+                  ? FieldValue.serverTimestamp()
+                  : calculateProjectCompletionDate(tasks))
             : null,
         'updatedAt': FieldValue.serverTimestamp(),
-        if (parent.data()?['startedAt'] == null &&
+        if (current.project['startedAt'] == null &&
             (previous?['actualStartDate'] != null ||
                 tasks.any((task) => task.status != 'Not Started')))
           'startedAt':
@@ -132,6 +164,18 @@ class TaskService {
     await _firestore.runTransaction((transaction) async {
       final previous = (await transaction.get(ref)).data();
       if (previous == null) throw StateError('This task no longer exists.');
+      final review = ReviewState.read(previous['reviewStatus']);
+      if (review?.pending == true || review == ReviewState.approved) {
+        throw StateError('Submitted and approved tasks are read-only.');
+      }
+      if (TaskModel.normalizeStatus(previous['status'] as String?) ==
+          'Completed') {
+        final project = ref.parent.parent!;
+        final current = await readProjectForWrite(transaction, project);
+        if (current == null) throw StateError('This project no longer exists.');
+        if (current.stage == ProjectStage.finished)
+          throw StateError('Finished projects are read-only.');
+      }
       final stop = await TaskTimeService(_firestore).prepareStop(
         transaction,
         ref,
@@ -139,11 +183,20 @@ class TaskService {
         clearTask: false,
       );
       stop();
+      final event =
+          status == 'Completed' &&
+              TaskModel.normalizeStatus(previous['status'] as String?) !=
+                  'Completed'
+          ? TaskCompletionService(_firestore).record(transaction, ref, previous)
+          : null;
       transaction.update(ref, {
         'status': status,
         'actualEndDate': status == 'Completed'
-            ? previous['actualEndDate'] ?? FieldValue.serverTimestamp()
+            ? (event != null
+                  ? FieldValue.serverTimestamp()
+                  : previous['actualEndDate'] ?? FieldValue.serverTimestamp())
             : null,
+        if (event != null) 'completionEventId': event,
         if (status != 'Ongoing') 'activeSessionId': null,
         if (status != 'Ongoing') 'activeTimerUserId': null,
         'lastUpdated': FieldValue.serverTimestamp(),

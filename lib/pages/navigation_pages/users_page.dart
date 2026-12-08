@@ -2,6 +2,8 @@ import 'package:_3q_workflow/constants/app_text_style.dart';
 import 'package:_3q_workflow/models/user_model.dart';
 import 'package:_3q_workflow/provider/home_data_provider.dart';
 import 'package:_3q_workflow/services/user_service.dart';
+import 'package:_3q_workflow/widgets/loading_status.dart';
+import 'package:_3q_workflow/widgets/pending_confirmation.dart';
 import 'package:_3q_workflow/widgets/user_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -16,71 +18,51 @@ class UsersPage extends StatefulWidget {
 class _UsersPageState extends State<UsersPage> {
   late final _userService = UserService();
   String _query = '';
+  String? _departmentStatus;
 
   Future<void> _deleteUser(UserModel user) async {
     final data = context.read<HomeDataProvider>();
     final currentUserId = data.userId;
-    if (!data.isOwner || user.id == currentUserId) return;
+    if (_departmentStatus != null ||
+        !data.isOwner ||
+        user.id == currentUserId) {
+      return;
+    }
 
-    try {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          scrollable: true,
-          title: const Text('Confirm Deletion'),
-          content: Text(
-            'Are you sure you want to delete ${user.name}? This removes their app profile. Their sign-in account will still exist.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Delete', style: TextStyle(color: Colors.red)),
-            ),
-          ],
-        ),
-      );
-
-      if (confirmed != true ||
-          !mounted ||
-          data.userId != currentUserId ||
-          !data.isOwner)
-        return;
-      await _userService.deleteProfile(
-        user.id,
-        removeMembership: data.workspace != null,
-      );
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${user.name} app profile has been removed'),
-            backgroundColor: Colors.green,
-          ),
+    final deleted = await confirmDeletion(
+      context,
+      title: 'Remove ${user.name}?',
+      description: 'This removes their app profile. Their sign-in account will still exist.',
+      pendingMessage: 'Removing profile…',
+      errorMessage: 'Could not remove the profile. Try again.',
+      onDelete: () async {
+        if (!mounted || data.userId != currentUserId || !data.isOwner) {
+          throw StateError('Profile removal is no longer available.');
+        }
+        await _userService.deleteProfile(
+          user.id,
+          removeMembership: data.workspace != null,
         );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to delete user: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      },
+    );
+    if (deleted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${user.name} app profile has been removed')),
+      );
     }
   }
 
   Future<void> _manageDepartment(UserModel user) async {
     final session = context.read<HomeDataProvider>();
-    if (!session.isOwner) return;
+    if (_departmentStatus != null || !session.isOwner) return;
     final workspace = session.workspace!;
+    final currentUserId = session.userId;
+    setState(() => _departmentStatus = 'Loading departments…');
     try {
       final snapshot = await workspace.departments.orderBy('name').get();
-      if (!mounted || !session.isOwner) return;
+      if (!mounted || session.userId != currentUserId || !session.isOwner)
+        return;
+      setState(() => _departmentStatus = null);
       final selected = await showDialog<({String? departmentId})>(
         context: context,
         builder: (dialog) => SimpleDialog(
@@ -102,7 +84,12 @@ class _UsersPageState extends State<UsersPage> {
           ],
         ),
       );
-      if (selected == null || !mounted || !session.isOwner) return;
+      if (selected == null ||
+          !mounted ||
+          session.userId != currentUserId ||
+          !session.isOwner)
+        return;
+      setState(() => _departmentStatus = 'Updating department…');
       await workspace.changeEmployeeDepartment(user.id, selected.departmentId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -115,15 +102,26 @@ class _UsersPageState extends State<UsersPage> {
           SnackBar(content: Text('Could not change department access: $error')),
         );
       }
+    } finally {
+      if (mounted && _departmentStatus != null)
+        setState(() => _departmentStatus = null);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<HomeDataProvider>();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nameStyle = theme.textTheme.titleMedium?.copyWith(
+      color: colors.onSurface,
+    );
+    final secondary = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
     final currentUserId = data.userId;
     final filteredUsers =
-        data.users
+        data.people
             .where(
               (user) =>
                   user.name.toLowerCase().contains(_query) ||
@@ -133,7 +131,7 @@ class _UsersPageState extends State<UsersPage> {
           ..sort((a, b) {
             if (a.id == currentUserId) return -1;
             if (b.id == currentUserId) return 1;
-            if (data.workspace != null && !data.isUnassigned) {
+            if (data.workspace != null) {
               final rank = data
                   .roleFor(a)
                   .index
@@ -148,7 +146,7 @@ class _UsersPageState extends State<UsersPage> {
       appBar: AppBar(title: Text("People", style: AppTextStyle.headline2)),
       body: SafeArea(
         child: data.usersLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const LoadingStatus('Loading people…')
             : data.usersError != null
             ? Center(
                 child: Column(
@@ -164,6 +162,11 @@ class _UsersPageState extends State<UsersPage> {
               )
             : Column(
                 children: [
+                  if (_departmentStatus case final message?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: LoadingStatus(message, compact: true),
+                    ),
                   Padding(
                     padding: const EdgeInsets.all(16.0),
                     child: TextField(
@@ -208,18 +211,15 @@ class _UsersPageState extends State<UsersPage> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(
-                                              displayName,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium,
-                                            ),
-                                            if (!data.isUnassigned)
+                                            Text(displayName, style: nameStyle),
+                                            if (data.roleFor(user) ==
+                                                WorkspaceRole.owner)
+                                              Text('Owner', style: secondary),
+                                            if (!data.isUnassigned &&
+                                                user.email.isNotEmpty)
                                               Text(
                                                 user.email,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .bodySmall,
+                                                style: secondary,
                                               ),
                                             if (data.isUnassigned
                                                     ? null
@@ -230,15 +230,14 @@ class _UsersPageState extends State<UsersPage> {
                                                 when department.isNotEmpty)
                                               Text(
                                                 department,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .bodySmall,
+                                                style: secondary,
                                               ),
                                           ],
                                         ),
                                       ),
                                       if (data.isOwner)
                                         PopupMenuButton<String>(
+                                          enabled: _departmentStatus == null,
                                           tooltip: 'Actions for ${user.name}',
                                           onSelected: (action) {
                                             if (action == 'department') {

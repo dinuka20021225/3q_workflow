@@ -11,6 +11,8 @@ import 'package:_3q_workflow/widgets/custom_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_button.dart';
 import 'package:_3q_workflow/widgets/custom_text_field.dart';
 
+import '../../widgets/loading_status.dart';
+
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
 
@@ -193,9 +195,11 @@ class _SignupPageState extends State<SignupPage> {
             ),
           ),
           if (_isLoading)
-            Container(
-              color: Colors.black.withValues(alpha: 0.5),
-              child: const Center(child: CircularProgressIndicator()),
+            Positioned.fill(
+              child: ColoredBox(
+                color: Theme.of(context).colorScheme.surface,
+                child: const LoadingStatus('Creating your account…'),
+              ),
             ),
         ],
       ),
